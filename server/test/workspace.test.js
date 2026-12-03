@@ -71,3 +71,63 @@ test('workspace treats a recorded zero-count update as complete and fills missin
   assert.ok(result.dailyTrend.every(row => row.applications === 0));
   assert.equal(result.attention[0]._id, 'candidate-b');
 });
+
+test('backfilling and correcting a past day shifts later totals once', async t => {
+  const { default: mongoose } = await import('mongoose');
+  const { updateApplicationCount } = await import('../src/services/student.service.js');
+  const { ApplyHistory } = await import('../src/models/ApplyHistory.js');
+  const { Student } = await import('../src/models/Student.js');
+  const latest = { previousCount: 100, currentCount: 108, dailyCount: 8 };
+  const student = { _id: 'one', currentTotalApplicationCount: 108, previousDayApplicationCount: 100,
+    todayApplicationCount: 8, save: async () => {} };
+  let earlier;
+  t.mock.method(mongoose, 'startSession', async () => ({ withTransaction: fn => fn(), endSession: async () => {} }));
+  t.mock.method(Student, 'findOne', () => ({ session: async () => student }));
+  t.mock.method(ApplyHistory, 'findOne', filter => filter.applicationDate.$gt
+    ? { sort: () => ({ session: async () => latest }) } : { session: async () => earlier });
+  t.mock.method(ApplyHistory, 'updateMany', async (_filter, update) => {
+    latest.previousCount += update.$inc.previousCount;
+    latest.currentCount += update.$inc.currentCount;
+  });
+  t.mock.method(ApplyHistory, 'findOneAndUpdate', async (_filter, update) => {
+    earlier = { ...update.$setOnInsert, ...update.$set };
+    return earlier;
+  });
+  for (const daily of [12, 3, 3, 0]) {
+    await updateApplicationCount('one', undefined, 'actor', 'staff', '', daily, '2024-01-01');
+    assert.equal(earlier.dailyCount, daily);
+    assert.equal(latest.previousCount, 100 + daily);
+    assert.equal(latest.currentCount, 108 + daily);
+    assert.equal(student.currentTotalApplicationCount, 108 + daily);
+    assert.equal(student.todayApplicationCount, 8);
+  }
+});
+
+test('owner alerts log only the selected channel when its contact is missing', async t => {
+  const { sendAlerts } = await import('../src/services/recovery.service.js');
+  const { RecoverySetting } = await import('../src/models/RecoverySetting.js');
+  const { RecoveryCandidate } = await import('../src/models/RecoveryCandidate.js');
+  const { RecoveryAlertLog } = await import('../src/models/RecoveryAlertLog.js');
+  t.mock.method(RecoverySetting, 'findOneAndUpdate', async () => ({}));
+  t.mock.method(RecoveryCandidate, 'find', () => ({ lean: async () => [] }));
+  t.mock.method(RecoveryAlertLog, 'create', async row => row);
+  const logs = await sendAlerts({ type: 'owner', channel: 'email' });
+  assert.deepEqual(logs.map(row => row.channel), ['email']);
+  await assert.rejects(sendAlerts({ channel: 'whatsapp' }), /coming soon/);
+});
+
+test('monthly reminders respect IST time and the last day of a short month', async t => {
+  const { runMonthlyAlerts } = await import('../src/services/recovery.service.js');
+  const { RecoverySetting } = await import('../src/models/RecoverySetting.js');
+  const settings = { autoReminders: true, reminderDay: 31, reminderTime: '00:10' };
+  t.mock.method(RecoverySetting, 'findOne', () => ({ select: async () => settings }));
+  const claim = t.mock.method(RecoverySetting, 'findOneAndUpdate', async () => null);
+  await runMonthlyAlerts(new Date('2026-02-27T18:39:00Z'));
+  assert.equal(claim.mock.callCount(), 0);
+  await runMonthlyAlerts(new Date('2026-02-27T18:40:00Z'));
+  assert.equal(claim.mock.callCount(), 1);
+  assert.equal(claim.mock.calls[0].arguments[1].$set.lastRunMonth, '2026-02');
+  settings.lastRunMonth = '2026-02';
+  await runMonthlyAlerts(new Date('2026-02-27T18:41:00Z'));
+  assert.equal(claim.mock.callCount(), 1);
+});

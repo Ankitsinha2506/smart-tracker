@@ -28,9 +28,9 @@ const schema = Joi.object({
   SMTP_SECURE: Joi.boolean().default(false),
   SMTP_USER: Joi.string().allow('').optional(),
   SMTP_PASSWORD: Joi.string().allow('').optional(),
-  MAIL_FROM: Joi.string().email().default('no-reply@smartapply.com'),
-  MAIL_FROM_NAME: Joi.string().max(120).default('SmartApply'),
-  FRONTEND_RESET_URL: Joi.string().uri().default('http://localhost:5173/reset-password'),
+  MAIL_FROM: Joi.string().email().allow('').optional(),
+  MAIL_FROM_NAME: Joi.string().max(120).default('Nexus Corporate Training Center'),
+  FRONTEND_RESET_URL: Joi.string().uri({ scheme: ['http', 'https'] }).empty('').optional(),
   TWILIO_ACCOUNT_SID: Joi.string().allow('').optional(),
   TWILIO_AUTH_TOKEN: Joi.string().allow('').optional(),
   TWILIO_FROM_NUMBER: Joi.string().allow('').optional(),
@@ -42,6 +42,13 @@ const schema = Joi.object({
 
 const { value, error } = schema.validate(process.env, { abortEarly: false });
 if (error) throw new Error(`Invalid environment configuration: ${error.message}`);
+
+const resetUrl = new URL(value.FRONTEND_RESET_URL || '/reset-password', value.CLIENT_URL);
+if (value.NODE_ENV === 'production' && (
+  resetUrl.protocol !== 'https:' || /^(localhost|.*\.localhost|127\..*|0\.0\.0\.0|\[::1\])$/i.test(resetUrl.hostname)
+)) {
+  throw new Error('Set FRONTEND_RESET_URL to the public HTTPS reset page or set CLIENT_URL to the deployed frontend.');
+}
 
 export const env = Object.freeze({
   nodeEnv: value.NODE_ENV,
@@ -67,7 +74,7 @@ export const env = Object.freeze({
   smtpPassword: value.SMTP_PASSWORD,
   mailFrom: value.MAIL_FROM,
   mailFromName: value.MAIL_FROM_NAME,
-  frontendResetUrl: value.FRONTEND_RESET_URL,
+  frontendResetUrl: resetUrl.href,
   twilioAccountSid: value.TWILIO_ACCOUNT_SID || undefined,
   twilioAuthToken: value.TWILIO_AUTH_TOKEN || undefined,
   twilioFromNumber: value.TWILIO_FROM_NUMBER || undefined,

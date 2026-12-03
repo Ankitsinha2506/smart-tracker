@@ -59,7 +59,7 @@ export function WorkspaceDashboardPage() {
   const update = async payload => {
     try {
       await apiClient.patch(candidate ? '/students/me/application-count' : `/students/${selected._id}/application-count`, payload);
-      enqueueSnackbar('Application total updated', { variant: 'success', style: { backgroundColor: '#166534', color: '#fff' } });
+      enqueueSnackbar('Daily application count saved', { variant: 'success', style: { backgroundColor: '#166534', color: '#fff' } });
       setSelected(null);
       await load();
     } catch (err) {
@@ -98,7 +98,7 @@ export function WorkspaceDashboardPage() {
             <Typography sx={{ mt: 1, opacity: .85 }}>{candidate ? 'Follow your progress and keep your application total up to date.' : 'A clear view of today’s progress and what needs your attention.'}</Typography>
             <Typography variant="caption" sx={{ display: 'block', mt: 2, opacity: .8 }}>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}</Typography>
           </Box>
-          <Button variant="contained" startIcon={<Update />} disabled={candidate && !data?.profile} onClick={candidate ? () => setSelected(data.profile) : () => attentionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} sx={{ bgcolor: '#fff', color: '#343fa6', flexShrink: 0, '&:hover': { bgcolor: '#eef0ff' } }}>{candidate ? 'Update my total' : 'Review pending updates'}</Button>
+          <Button variant="contained" startIcon={<Update />} disabled={candidate && !data?.profile} onClick={candidate ? () => setSelected(data.profile) : () => attentionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} sx={{ bgcolor: '#fff', color: '#343fa6', flexShrink: 0, '&:hover': { bgcolor: '#eef0ff' } }}>{candidate ? 'Update my daily count' : 'Review pending updates'}</Button>
         </Stack>
       </Paper>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -120,7 +120,7 @@ export function WorkspaceDashboardPage() {
             <Typography variant="h6" fontWeight={750}>{candidate ? 'Your next step' : 'Needs attention'}</Typography>
             {!candidate && <Chip size="small" label={`${number(cards.pending)} pending`} color={cards.pending ? 'warning' : 'success'} variant="outlined" />}
           </Stack>
-          {candidate ? <Box sx={{ py: 3 }}><Typography variant="h6">Keep your progress current</Typography><Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>Record the total shown on Naukri. Your daily application count is calculated automatically.</Typography><Button variant="contained" disabled={!data?.profile} onClick={() => setSelected(data.profile)} startIcon={<Update />}>Update application total</Button></Box> : <>
+          {candidate ? <Box sx={{ py: 3 }}><Typography variant="h6">Keep your progress current</Typography><Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>Enter how many applications you submitted today or on an earlier date.</Typography><Button variant="contained" disabled={!data?.profile} onClick={() => setSelected(data.profile)} startIcon={<Update />}>Record daily applications</Button></Box> : <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Active candidates with no recorded application update today.</Typography>
             {loading && !data ? <CircularProgress aria-label="Loading pending updates" size={24} /> : !error && !data?.attention?.length ? <Stack spacing={1} sx={{ alignItems: 'center', py: 4 }}><CheckCircleOutlined color="success" sx={{ fontSize: 40 }} /><Typography fontWeight={700}>{cards.active ? 'All active candidates are up to date' : 'No active candidates yet'}</Typography><Typography variant="body2" color="text.secondary">{cards.active ? 'Today’s updates are complete.' : 'Add a candidate to get started.'}</Typography></Stack> : data?.attention?.map(student => <Stack key={student._id} direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, py: 1.75, borderBottom: 1, borderColor: 'divider' }}>
               <Box><Typography fontWeight={700}>{student.candidateName}</Typography><Typography variant="caption" color="text.secondary">{student.createdBy?.name || 'Staff unavailable'} · Last update: {formatDate(student.lastApplicationUpdateDate)}</Typography></Box>

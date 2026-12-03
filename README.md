@@ -29,18 +29,18 @@ See [`docs/testing.md`](docs/testing.md) for the Phase 5 test suites, hardening,
 
 ### Sign-in
 
-All accounts sign in with their email and password. Email OTP verification is removed, including for accounts that previously enabled it. Email delivery is used for password resets only.
+All accounts sign in with their email and password. Email OTP verification is removed, including for accounts that previously enabled it. The application sends email for password resets and BD Recovery alerts.
 
 ### Branded email sender
 
-Security emails use the display name `SmartApply` and matching HTML/plain-text templates. Set these server environment variables to use your branded sender:
+Security emails use the display name `Nexus Corporate Training Center` and matching HTML/plain-text templates. Set these server environment variables to use your branded sender:
 
 ```dotenv
-MAIL_FROM_NAME=SmartApply
-MAIL_FROM=no-reply@smartapply.com
+MAIL_FROM_NAME=Nexus Corporate Training Center
+MAIL_FROM=alerts@your-verified-domain.com
 ```
 
-Only set that address after verifying ownership of `smartapply.com` and authorizing the sender with your SMTP provider. Configure the provider's required DNS authentication records. Existing explicit `MAIL_FROM` settings take precedence; the application does not provision a mailbox or verify domain ownership. Restart the server after changing mail settings.
+Only set that address after verifying ownership of your company domain and authorizing the sender with your SMTP provider. Configure the provider's required DNS authentication records. Existing explicit `MAIL_FROM` settings take precedence; the application does not provision a mailbox or verify domain ownership. Restart the server after changing mail settings.
 
 ### Email delivery on Render
 
@@ -55,18 +55,20 @@ To use the supported HTTPS delivery:
    MAIL_PROVIDER=resend
    RESEND_API_KEY=re_your_actual_key
    MAIL_FROM=no-reply@your-verified-domain.com
-   MAIL_FROM_NAME=SmartApply
-   FRONTEND_RESET_URL=https://your-frontend-domain/reset-password
+   MAIL_FROM_NAME=Nexus Corporate Training Center
+   FRONTEND_RESET_URL=https://smartapply.nexusctc.com/reset-password
    ```
 
 3. Save the settings and redeploy the backend with this code. `MAIL_PROVIDER=resend` selects Resend explicitly. `MAIL_PROVIDER=auto` (the default) also prefers Resend whenever an API key is present; use `MAIL_PROVIDER=smtp` to explicitly select SMTP.
 4. Request a password reset and verify receipt. If sending fails, inspect the backend's `Email delivery failed` log and Resend dashboard. Logs include the provider and HTTP/SMTP status without exposing codes or credentials.
 
-Use an address on your verified domain for `MAIL_FROM`; the default `no-reply@smartapply.com` only works if you own and authorize that domain. Resend's testing sender is restricted and should not be used for general password reset emails. See [Resend's email API documentation](https://resend.com/docs/api-reference/emails/send-email).
+Set `MAIL_FROM` to an authorized address on your verified company domain. Resend's testing sender is restricted and should not be used for general password reset emails. See [Resend's email API documentation](https://resend.com/docs/api-reference/emails/send-email).
 
 Set secrets on the backend service, never in client/Vite variables. Your local `server/.env` is ignored by Git and is not automatically uploaded to Render. Configure a Resend API key or an SMTP host to deliver password reset emails. Successful API acceptance does not guarantee inbox delivery; inspect the provider delivery events when needed.
 
 For local Gmail SMTP, use `MAIL_PROVIDER=smtp`, `SMTP_HOST=smtp.gmail.com`, port `587`, `SMTP_SECURE=false`, a Google app password in `SMTP_PASSWORD`, and set `MAIL_FROM` to the same Gmail address as `SMTP_USER`. Do not use Resend's `onboarding@resend.dev` testing sender for general student reminders; Resend requires a verified domain and a sender on that domain.
+
+If you omit `FRONTEND_RESET_URL`, the backend builds the reset link from `CLIENT_URL` and the path `/reset-password`. Production requires a public HTTPS reset link.
 
 ### Custom domain hosted outside Vercel
 

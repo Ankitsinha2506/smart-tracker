@@ -49,9 +49,11 @@ export const updateStudentSchema = Joi.object({
 }).min(1);
 
 export const updateApplicationCountSchema = Joi.object({
-  currentTotalApplicationCount: fields.currentTotalApplicationCount.required(),
+  currentTotalApplicationCount: fields.currentTotalApplicationCount,
+  dailyCount: Joi.number().integer().min(0),
+  applicationDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/),
   note: Joi.string().trim().allow('').max(500),
-});
+}).xor('dailyCount', 'currentTotalApplicationCount').with('applicationDate', 'dailyCount');
 
 export const studentIdSchema = Joi.object({ id: objectId.required() });
 

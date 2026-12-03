@@ -10,6 +10,7 @@ before(async () => {
     JWT_ACCESS_SECRET: 'test-access-secret-with-at-least-32-characters',
     JWT_REFRESH_SECRET: 'test-refresh-secret-with-at-least-32-characters',
     ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    MAIL_PROVIDER: 'resend',
     RESEND_API_KEY: 're_test_key',
     SMTP_HOST: '',
     MAIL_FROM: 'security@example.com',
@@ -28,6 +29,8 @@ test('production reset emails use HTTPS without an SMTP host', async (t) => {
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, 'https://api.resend.com/emails');
   assert.equal(requests[0].options.headers.Authorization, 'Bearer re_test_key');
+  assert.match(requests[0].body.html, /https:\/\/example.com\/brand\/nexus-logo.png/);
+  assert.match(requests[0].body.subject, /Nexus Corporate Training Center/);
   assert.deepEqual(requests[0].body.to, ['user@example.com']);
   assert.match(requests[0].body.from, /<security@example.com>/);
   assert.match(

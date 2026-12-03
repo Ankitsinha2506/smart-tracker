@@ -68,6 +68,8 @@ export const updateCount = asyncHandler(async (request, response) => {
     request.user._id,
     request.user.role,
     request.body.note,
+    request.body.dailyCount,
+    request.body.applicationDate,
   );
   await recordActivity(request, 'application-count.updated', 'ApplyHistory', result.history._id, {
     student: id,

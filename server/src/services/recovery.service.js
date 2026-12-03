@@ -9,9 +9,7 @@ import { sendPlainEmail } from './mail.service.js';
 import { recoveryOwnerEmail, recoveryStudentEmail } from '../utils/emailTemplates.js';
 
 const populated = (doc) => doc?.toJSON();
-const logoUrl = `${env.clientUrl.replace(/\/$/, '')}/brand/smartapply-mark-dark.svg`;
-const qrUrl = env.apiPublicUrl ? `${env.apiPublicUrl}/api/v1/bd-recovery/payment-qr` : '';
-const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const logoUrl = `${env.clientUrl.replace(/\/$/, '')}/brand/nexus-logo.png`;
 function withTotals(doc) {
   const paidAmount = doc.advancePaidAmount + (doc.payments || []).reduce((sum, payment) => sum + payment.amount, 0);
   const pendingAmount = Math.max(0, doc.totalAmount - paidAmount);
@@ -177,50 +175,68 @@ async function providerRequest(to, body, channel, templateSid = '', templateVari
 }
 async function logDelivery({ recipient, candidate, type, channel, message, html, templateSid = '', templateVariables = '' }) {
   try {
-    if (channel === 'email') await sendPlainEmail(recipient, type === 'owner-summary' ? 'Monthly BD Recovery summary · SmartApply' : 'Payment reminder · SmartApply', message, html);
+    if (channel === 'email') await sendPlainEmail(recipient, type === 'owner-summary' ? 'Outstanding placement fees · Nexus Corporate Training Center' : 'Payment reminder · Nexus Corporate Training Center', message, html);
     else await providerRequest(recipient, message, channel, templateSid, templateVariables);
     return RecoveryAlertLog.create({ recipient, candidate, type, channel, message, html, whatsappContentSid: templateSid, whatsappContentVariables: templateVariables, status: 'Sent' });
   } catch (error) {
     return RecoveryAlertLog.create({ recipient, candidate, type, channel, message, html, whatsappContentSid: templateSid, whatsappContentVariables: templateVariables, status: 'Failed', error: error.message });
   }
 }
-function studentText(candidate) {
-  return `Name : ${candidate.name} ${candidate.surname}\nTotal amt : ${money(candidate.totalAmount)}\nPaid amt : ${money(candidate.paidAmount)}\nPending amt : ${money(candidate.pendingAmount)}\nNote : Please pay on the QR code.${qrUrl ? `\nPayment QR: ${qrUrl}` : ''}`;
-}
-function ownerText(candidates) {
+function ownerSummary(candidates) {
   const total = candidates.reduce((sum, c) => sum + c.totalAmount, 0); const paid = candidates.reduce((sum, c) => sum + c.paidAmount, 0); const pending = candidates.reduce((sum, c) => sum + c.pendingAmount, 0);
   const list = candidates.filter((c) => c.pendingAmount > 0).sort((a, b) => b.pendingAmount - a.pendingAmount);
-  const message = `For Madam,\n\nTotal amount : ${money(total)}\nPaid amount : ${money(paid)}\nPending amount : ${money(pending)}\n\nSelected Candidates (pending list):\n${list.map((c, i) => `${i + 1}. ${c.name} ${c.surname} – Pending amt ${money(c.pendingAmount)}`).join('\n') || 'No pending candidates.'}`;
-  return { message, list, total, paid, pending };
+  return { list, total, paid, pending };
 }
-export async function sendAlerts({ type = 'all', channel = 'all', candidateId } = {}) {
+export async function sendAlerts({ type = 'all', channel = 'email', candidateId, recipients } = {}) {
+  if (channel !== 'email') throw new ApiError(409, 'WhatsApp reminders are coming soon.');
   const settings = await getSettings();
+  const paymentDetails = [
+    settings.paymentMobile && `UPI-linked mobile number: ${settings.paymentMobile}`,
+    settings.paymentUpi && `UPI ID: ${settings.paymentUpi}`,
+  ].filter(Boolean).join('\n') || 'Please contact our team for payment details.';
   const raw = candidateId ? await RecoveryCandidate.find({ _id: candidateId }).lean() : await RecoveryCandidate.find().lean();
   const candidates = raw.map(withTotals); const logs = [];
   if (type === 'all' || type === 'students') for (const candidate of candidates.filter((item) => item.pendingAmount > 0)) {
-    const message = studentText(candidate);
-    const email = recoveryStudentEmail({ name: `${candidate.name} ${candidate.surname}`, total: candidate.totalAmount, paid: candidate.paidAmount, pending: candidate.pendingAmount, qrUrl, logoUrl });
-    if (channel === 'all' || channel === 'email') logs.push(await logDelivery({ recipient: candidate.email || 'Email not provided', candidate: candidate._id, type: 'student-reminder', channel: 'email', message: email.text, html: email.html }));
-    const variables = JSON.stringify({ 1: `${candidate.name} ${candidate.surname}`, 2: money(candidate.totalAmount), 3: money(candidate.paidAmount), 4: money(candidate.pendingAmount), 5: qrUrl || 'Please pay using the payment QR code.' });
-    if (channel === 'all' || channel === 'whatsapp') logs.push(await logDelivery({ recipient: candidate.mobile, candidate: candidate._id, type: 'student-reminder', channel: 'whatsapp', message, html: '', templateSid: env.twilioWhatsAppStudentContentSid, templateVariables: variables }));
+    const email = recoveryStudentEmail({ name: `${candidate.name} ${candidate.surname}`, total: candidate.totalAmount, paid: candidate.paidAmount, pending: candidate.pendingAmount, paymentDetails });
+    logs.push(await logDelivery({ recipient: candidate.email || 'Email not provided', candidate: candidate._id, type: 'student-reminder', channel: 'email', message: email.text }));
   }
   if (type === 'all' || type === 'owner') {
-    const summary = ownerText(candidates); const pendingCandidates = summary.list.map((candidate) => ({ name: `${candidate.name} ${candidate.surname}`, pendingAmount: candidate.pendingAmount }));
+    const summary = ownerSummary(candidates); const pendingCandidates = summary.list.map((candidate) => ({ name: `${candidate.name} ${candidate.surname}`, pendingAmount: candidate.pendingAmount }));
     const email = recoveryOwnerEmail({ total: summary.total, paid: summary.paid, pending: summary.pending, candidates: pendingCandidates, logoUrl });
-    if (settings.ownerEmail) logs.push(await logDelivery({ recipient: settings.ownerEmail, type: 'owner-summary', channel: 'email', message: email.text, html: email.html }));
-    if (settings.ownerMobile) { const variables = JSON.stringify({ 1: money(summary.total), 2: money(summary.paid), 3: money(summary.pending), 4: summary.list.map((item, index) => `${index + 1}. ${item.name} ${item.surname} – Pending amt ${money(item.pendingAmount)}`).join('\n') || 'No pending candidates.' }); logs.push(await logDelivery({ recipient: settings.ownerMobile, type: 'owner-summary', channel: 'whatsapp', message: summary.message, html: '', templateSid: env.twilioWhatsAppOwnerContentSid, templateVariables: variables })); }
-    if (!settings.ownerEmail && !settings.ownerMobile) logs.push(await RecoveryAlertLog.create({ recipient: 'Not configured', type: 'owner-summary', channel: 'email', message: summary.message, status: 'Failed', error: 'Configure an owner email or mobile in BD Recovery settings.' }));
+    const addresses = new Set(recipients ?? [settings.ownerEmail].filter(Boolean));
+    for (const recipient of addresses) logs.push(await logDelivery({ recipient, type: 'owner-summary', channel: 'email', message: email.text, html: email.html }));
+    if (!addresses.size) logs.push(await RecoveryAlertLog.create({ recipient: 'Not configured', type: 'owner-summary', channel: 'email', message: email.text, status: 'Failed', error: 'Configure an owner email in BD Recovery settings.' }));
   }
   return logs;
 }
 export async function retryAlert(id) {
   const log = await RecoveryAlertLog.findById(id); if (!log) return null;
+  if (log.channel === 'whatsapp') throw new ApiError(409, 'WhatsApp reminders are coming soon.');
   try {
-    if (log.channel === 'email') await sendPlainEmail(log.recipient, log.type === 'owner-summary' ? 'Monthly BD Recovery summary · SmartApply' : 'Payment reminder · SmartApply', log.message, log.html);
+    if (log.channel === 'email') await sendPlainEmail(log.recipient, log.type === 'owner-summary' ? 'Outstanding placement fees · Nexus Corporate Training Center' : 'Payment reminder · Nexus Corporate Training Center', log.message, log.type === 'owner-summary' ? log.html : undefined);
     else await providerRequest(log.recipient, log.message, log.channel, log.whatsappContentSid || '', log.whatsappContentVariables || '');
     log.status = 'Sent'; log.error = '';
   } catch (error) { log.status = 'Failed'; log.error = error.message; }
   log.sentAt = new Date(); await log.save(); return log;
 }
 export async function listLogs() { return RecoveryAlertLog.find().sort({ sentAt: -1 }).limit(200).lean(); }
-export async function runMonthlyAlerts() { const settings = await getSettings(); if (!settings.autoReminders) return; const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date()); const claim = await RecoverySetting.findOneAndUpdate({ key: 'bd-recovery', autoReminders: true, lastRunMonth: { $ne: month } }, { $set: { lastRunMonth: month } }); if (!claim) return; await sendAlerts(); }
+export async function runMonthlyAlerts(now = new Date()) {
+  const settings = await RecoverySetting.findOne({ key: 'bd-recovery' })
+    .select('autoReminders reminderDay reminderTime lastRunMonth updatedAt') || await getSettings();
+  if (!settings.autoReminders) return;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const local = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const month = `${local.year}-${local.month}`;
+  const daysInMonth = new Date(Date.UTC(Number(local.year), Number(local.month), 0)).getUTCDate();
+  const dueDay = Math.min(settings.reminderDay ?? 1, daysInMonth);
+  if (settings.lastRunMonth === month || Number(local.day) !== dueDay ||
+      `${local.hour}:${local.minute}` < (settings.reminderTime ?? '09:00')) return;
+  const claim = await RecoverySetting.findOneAndUpdate(
+    { key: 'bd-recovery', autoReminders: true, updatedAt: settings.updatedAt, lastRunMonth: { $ne: month } },
+    { $set: { lastRunMonth: month } },
+  );
+  if (claim) await sendAlerts({ channel: 'email' });
+}

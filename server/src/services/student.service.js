@@ -325,7 +325,7 @@ async function permanentlyDeleteCandidates(filter, allWorkspace = false) {
   }
 }
 
-export async function updateApplicationCount(studentId, newTotal, actorId, source, note) {
+export async function updateApplicationCount(studentId, newTotal, actorId, source, note, dailyCount, dateKey) {
   const session = await mongoose.startSession();
   try {
     let result;
@@ -334,20 +334,29 @@ export async function updateApplicationCount(studentId, newTotal, actorId, sourc
       if (!student) throw new ApiError(404, 'Student not found');
       if (newTotal < student.currentTotalApplicationCount)
         throw new ApiError(422, 'Current total cannot be lower than the last recorded total');
-      const applicationDate = businessDate();
+      const today = businessDate();
+      const applicationDate = dateKey ? new Date(dateKey) : today;
+      if (dateKey && (Number.isNaN(applicationDate.getTime()) ||
+          applicationDate.toISOString().slice(0, 10) !== dateKey || applicationDate > today))
+        throw new ApiError(422, 'Choose a valid application date on or before today');
       const existing = await ApplyHistory.findOne({
         student: student._id,
         applicationDate,
       }).session(session);
-      const previousCount = existing
-        ? existing.previousCount
-        : student.currentTotalApplicationCount;
+      const later = { student: student._id, applicationDate: { $gt: applicationDate } };
+      const next = await ApplyHistory.findOne(later).sort({ applicationDate: 1 }).session(session);
+      const previousCount = existing?.previousCount ?? next?.previousCount ?? student.currentTotalApplicationCount;
+      const currentCount = dailyCount === undefined ? newTotal : previousCount + dailyCount;
+      const change = currentCount - previousCount - (existing?.dailyCount ?? 0);
+      if (next && change) {
+        await ApplyHistory.updateMany(later, { $inc: { previousCount: change, currentCount: change } }, { session });
+      }
       const history = await ApplyHistory.findOneAndUpdate(
         { student: student._id, applicationDate },
         {
           $set: {
-            currentCount: newTotal,
-            dailyCount: newTotal - previousCount,
+            currentCount,
+            dailyCount: currentCount - previousCount,
             recordedBy: actorId,
             source,
             note,
@@ -356,10 +365,14 @@ export async function updateApplicationCount(studentId, newTotal, actorId, sourc
         },
         { new: true, upsert: true, runValidators: true, session, setDefaultsOnInsert: true },
       );
-      student.previousDayApplicationCount = previousCount;
-      student.currentTotalApplicationCount = newTotal;
-      student.todayApplicationCount = newTotal - previousCount;
-      student.lastApplicationUpdateDate = new Date();
+      student.currentTotalApplicationCount += change;
+      if (next) {
+        student.previousDayApplicationCount += change;
+      } else {
+        student.previousDayApplicationCount = previousCount;
+        student.todayApplicationCount = currentCount - previousCount;
+        student.lastApplicationUpdateDate = applicationDate.getTime() === today.getTime() ? new Date() : applicationDate;
+      }
       student.updatedBy = actorId;
       await student.save({ session });
       result = { student, history };

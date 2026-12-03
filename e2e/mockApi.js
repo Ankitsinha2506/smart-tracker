@@ -224,12 +224,12 @@ export async function mockApi(page, { initialRole = null } = {}) {
           {
             student: {
               ...student,
-              currentTotalApplicationCount: body.currentTotalApplicationCount,
+              currentTotalApplicationCount: 900 + body.dailyCount,
             },
             history: {
               ...history,
-              currentCount: body.currentTotalApplicationCount,
-              dailyCount: body.currentTotalApplicationCount - 900,
+              currentCount: 900 + body.dailyCount,
+              dailyCount: body.dailyCount,
             },
           },
           'Application count updated',
@@ -249,7 +249,7 @@ export async function mockApi(page, { initialRole = null } = {}) {
       const body = request.postDataJSON();
       return json(
         success(
-          { student, history: { ...history, dailyCount: body.currentTotalApplicationCount - 900 } },
+          { student, history: { ...history, dailyCount: body.dailyCount } },
           'Application count updated',
         ),
       );

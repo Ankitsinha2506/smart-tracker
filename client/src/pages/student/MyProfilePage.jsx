@@ -45,7 +45,7 @@ export function MyProfilePage() {
   const update = async (payload) => {
     try {
       const response = await apiClient.patch('/students/me/application-count', payload);
-      enqueueSnackbar(`${response.data.data.history.dailyCount} applications recorded today`, {
+      enqueueSnackbar(`${response.data.data.history.dailyCount} applications recorded for ${payload.applicationDate}`, {
         variant: 'success',
       });
       setDialog(false);
@@ -69,7 +69,7 @@ export function MyProfilePage() {
         description="Review your placement profile and keep your Naukri total current."
         action={
           <Button variant="contained" startIcon={<Update />} onClick={() => setDialog(true)}>
-            Update Naukri total
+            Record daily applications
           </Button>
         }
       />

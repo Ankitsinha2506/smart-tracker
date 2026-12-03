@@ -257,7 +257,7 @@ export function StudentsPage() {
     () => ({
       page: filters.page,
       limit: filters.limit,
-      search: compactAdminView ? '' : debouncedSearch,
+      search: placedView ? '' : debouncedSearch.trim(),
       technology: compactAdminView ? '' : filters.technology,
       staff: compactAdminView ? '' : filters.staff,
       membershipType: compactAdminView ? '' : filters.membershipType,
@@ -425,7 +425,7 @@ export function StudentsPage() {
         `/students/${countStudent._id}/application-count`,
         payload,
       );
-      enqueueSnackbar(`${response.data.data.history.dailyCount} applications recorded today`, {
+      enqueueSnackbar(`${response.data.data.history.dailyCount} applications recorded for ${payload.applicationDate}`, {
         variant: 'success',
       });
       setCountStudent(null);
@@ -992,7 +992,7 @@ export function StudentsPage() {
                           {student.endingCount}
                         </TableCell>
                         <TableCell align="right">
-                          <Tooltip title="Log today's applications">
+                          <Tooltip title="Log daily applications">
                             <IconButton
                               size="small"
                               color="primary"
@@ -1265,8 +1265,8 @@ export function StudentsPage() {
               </Box>
             ) : !students.length ? (
               <EmptyState
-                title={assignView ? 'No unassigned candidates' : placedView ? 'No placed candidates' : 'No candidates found'}
-                description={assignView ? 'All candidates are assigned. Import more candidates or reassign them from Candidate Directory.' : placedView ? 'Candidates marked as placed will appear here.' : 'Adjust your filters or add a new candidate to get started.'}
+                title={assignView && effectiveFilters.search ? 'No matching unassigned students' : assignView ? 'No unassigned candidates' : placedView ? 'No placed candidates' : 'No candidates found'}
+                description={assignView && effectiveFilters.search ? 'Try another name, phone number or email address.' : assignView ? 'All candidates are assigned. Import more candidates or reassign them from Candidate Directory.' : placedView ? 'Candidates marked as placed will appear here.' : 'Adjust your filters or add a new candidate to get started.'}
               />
             ) : (
               <>

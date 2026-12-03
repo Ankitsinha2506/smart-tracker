@@ -53,13 +53,13 @@ for (const [width, height] of sizes) {
     await page.goto('/my-profile');
     await expect(page.getByRole('heading', { name: 'My profile' })).toBeVisible();
     await fits(page);
-    await page.getByRole('button', { name: 'Update Naukri total' }).click();
+    await page.getByRole('button', { name: 'Record daily applications' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     const bounds = await dialog.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
-    await expect(dialog.getByRole('button', { name: 'Update total' })).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: 'Save count' })).toBeInViewport();
   });
 }
 

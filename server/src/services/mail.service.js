@@ -25,6 +25,7 @@ function deliveryHint(error, provider) {
 }
 
 function selectedProvider() {
+  if (!env.mailFrom) return null;
   if (env.mailProvider === 'smtp') return env.smtpHost ? 'smtp' : null;
   if (env.mailProvider === 'resend') return env.resendApiKey ? 'resend' : null;
   if (env.resendApiKey) return 'resend';
@@ -103,7 +104,7 @@ export async function sendPasswordReset(email, token) {
   }
   const url = new URL(env.frontendResetUrl);
   url.searchParams.set('token', token);
-  await sendMail(email, passwordResetEmail(url.toString()));
+  await sendMail(email, passwordResetEmail(url.toString(), new URL('/brand/nexus-logo.png', env.clientUrl).href));
   return true;
 }
 

@@ -21,11 +21,11 @@ test('Admin manages students and sees calculated count feedback', async ({ page 
   await page.goto('/students');
   await expect(page.getByRole('heading', { name: 'Students' })).toBeVisible();
   await expect(page.getByText('Asha Patil')).toBeVisible();
-  await page.getByRole('button', { name: 'Update application total' }).click();
-  await page.getByLabel('Current total applications').fill('910');
-  await expect(page.getByText(/New applications:/)).toContainText('10');
-  await page.getByRole('button', { name: 'Update total' }).click();
-  await expect(page.getByText('10 applications recorded today')).toBeVisible();
+  await page.getByRole('button', { name: 'Log Applications' }).click();
+  await page.getByLabel('Applications on this date').fill('10');
+  await page.getByLabel('Application date').fill('2025-10-12');
+  await page.getByRole('button', { name: 'Save count' }).click();
+  await expect(page.getByText('10 applications recorded for 2025-10-12')).toBeVisible();
 });
 
 test('Student sees only self-service navigation and updates own total', async ({
@@ -38,10 +38,10 @@ test('Student sees only self-service navigation and updates own total', async ({
   if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByText('Users', { exact: true })).toHaveCount(0);
   if (isMobile) await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Update Naukri total' }).click();
-  await page.getByLabel('Current total applications').fill('912');
-  await page.getByRole('button', { name: 'Update total' }).click();
-  await expect(page.getByText('12 applications recorded today')).toBeVisible();
+  await page.getByRole('button', { name: 'Record daily applications' }).click();
+  await page.getByLabel('Applications on this date').fill('12');
+  await page.getByRole('button', { name: 'Save count' }).click();
+  await expect(page.getByText('12 applications recorded for')).toBeVisible();
 });
 
 test('authenticated Admin dashboard has no serious accessibility violations', async ({ page }) => {
