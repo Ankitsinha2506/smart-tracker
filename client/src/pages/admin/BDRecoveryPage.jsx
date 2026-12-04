@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BusinessOutlined, CalendarMonthOutlined, CloseRounded, LayersOutlined, LockOutlined, MonitorHeartOutlined, SearchRounded, SwapVertRounded } from '@mui/icons-material';
-import { Add, DeleteOutlined, Edit, EmailOutlined, InfoOutlined, NotificationsActive, Payments, UploadFile, WhatsApp } from '@mui/icons-material';
+import { ChatBubbleOutlined, Add, DeleteOutlined, Edit, EmailOutlined, InfoOutlined, NotificationsActive, Payments, UploadFile, WhatsApp } from '@mui/icons-material';
 import { Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, InputAdornment, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
 import { useSnackbar } from 'notistack';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
@@ -11,10 +11,13 @@ import { useAuth } from '../../app/AuthContext.jsx';
 import { useApplicationRefresh } from '../../app/applicationRefresh.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { RecoveryImportDialog } from '../../features/recovery/RecoveryImportDialog.jsx';
+import './bd-candidates.css';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue.js';
 
 const empty = { name: '', surname: '', mobile: '', email: '', technology: '', selectedDate: '', company: '', totalAmount: '', advancePaidAmount: '0', dueDate: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01` };
 const money = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const candidateDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const displayDate = value => value ? candidateDate.format(new Date(value)) : '—';
 const dateInput = (v) => v ? new Date(v).toISOString().slice(0, 10) : '';
 const istDateString = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
@@ -34,6 +37,29 @@ const getSelectedRange = (period, customRange) => {
   if (period === 'custom') return { selectedFrom: customRange.from, selectedTo: customRange.to };
   return { selectedFrom: '', selectedTo: '' };
 };
+function actorLabel(name, role) {
+  const label = { admin: 'Admin', bd_recovery: 'BD' }[role];
+  return [name || 'Recorder unavailable', label].filter(Boolean).join(' · ');
+}
+
+function PaymentHistory({ candidate }) {
+  if (!candidate) return null;
+  const history = (candidate.payments || []).map(payment => ({
+    id: payment._id, amount: payment.amount, date: payment.paidAt, note: payment.note,
+    by: actorLabel(payment.recorderName || payment.recordedBy?.name, payment.recorderRole),
+  }));
+  if (candidate.advancePaidAmount > 0) history.unshift({
+    id: 'opening', amount: candidate.advancePaidAmount, date: candidate.openingRole ? candidate.createdAt : null,
+    note: 'Opening payment', by: candidate.openingRole ? actorLabel(candidate.createdByName, candidate.openingRole) : 'Historical balance',
+  });
+  return <Box sx={{ gridColumn: '1 / -1' }}><Typography variant="subtitle2">Installment history</Typography>
+    {history.length ? <Box component="ol" sx={{ pl: 3 }}>{history.map(entry => <li key={entry.id}>
+      <Typography variant="body2">{money(entry.amount)} · {entry.by}</Typography>
+      <Typography variant="caption" color="text.secondary">{[entry.date && new Date(entry.date).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST', entry.note].filter(Boolean).join(' · ')}</Typography>
+    </li>)}</Box> : <Typography variant="body2">No payments recorded.</Typography>}
+  </Box>;
+}
+
 export function BDRecoveryPage() {
   const { enqueueSnackbar } = useSnackbar();
   const { user } = useAuth();
@@ -42,8 +68,11 @@ export function BDRecoveryPage() {
   const isAdmin = user?.role === 'admin';
   const readOnly = user?.role === 'bd_recovery' && user.recoveryAccess !== 'read_write';
   const canWrite = isAdmin || (user?.role === 'bd_recovery' && user.recoveryAccess === 'read_write');
+  const canAlert = isAdmin || Boolean(user?.recoveryAlerts);
+  const [remark, setRemark] = useState('');
+  const [activity, setActivity] = useState([]);
   const section = searchParams.get('section');
-  const tab = section === 'alerts' ? 1 : section === 'settings' && isAdmin ? 2 : 0;
+  const tab = section === 'alerts' && canAlert ? 1 : section === 'settings' && isAdmin ? 2 : 0;
   const [items, setItems] = useState([]); const [meta, setMeta] = useState({ total: 0, page: 1, limit: 10, totals: {} });
   const [technologies, setTechnologies] = useState([]); const [logs, setLogs] = useState([]); const [settings, setSettings] = useState({ ownerEmail: '', ownerMobile: '', paymentMobile: '', paymentUpi: '', reminderDay: 1, reminderTime: '09:00', autoReminders: true });
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [filters, setFilters] = useState({ search: searchParams.get('search') || '', technology: '', company: '', status: '', dueDate: '' });
@@ -62,11 +91,31 @@ export function BDRecoveryPage() {
   const loadLogs = useCallback(async () => { try { const r = await apiClient.get('/bd-recovery/alerts/logs'); setLogs(r.data.data); } catch (e) { enqueueSnackbar(getApiError(e), { variant: 'error' }); } }, [enqueueSnackbar]);
   useApplicationRefresh(() => tab === 1 ? loadLogs() : tab === 2 ? loadSettings() : load());
   useEffect(() => { const search = searchParams.get('search') || ''; setFilters((current) => current.search === search ? current : { ...current, search }); }, [searchParams]);
-  useEffect(() => { load(); }, [load]); useEffect(() => { if (isAdmin) loadSettings(); loadLogs(); }, [loadSettings, loadLogs, isAdmin]);
-  const openForm = (item) => { setCurrent(item || null); setForm(item ? { name: item.name, surname: item.surname, mobile: item.mobile, email: item.email || '', technology: item.technology, selectedDate: dateInput(item.selectedDate), company: item.company, totalAmount: item.totalAmount, advancePaidAmount: item.advancePaidAmount, dueDate: dateInput(item.dueDate) } : empty); setDialog('candidate'); };
-  useEffect(() => { if (searchParams.get('action') === 'add' && canWrite) { setCurrent(null); setForm(empty); setDialog('candidate'); const next = new URLSearchParams(searchParams); next.delete('action'); setSearchParams(next, { replace: true }); } }, [searchParams, setSearchParams, canWrite]);
-  const saveCandidate = async () => { const totalAmount = Number(form.totalAmount); const advancePaidAmount = Number(form.advancePaidAmount); if (!form.name || !form.surname || !/^\d{10}$/.test(form.mobile) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email) || !form.technology || !form.company || !form.selectedDate || !form.dueDate || !Number.isFinite(totalAmount) || !Number.isFinite(advancePaidAmount) || totalAmount < 0 || advancePaidAmount < 0 || advancePaidAmount > totalAmount) { enqueueSnackbar('Complete all fields including a valid email. Mobile must be 10 digits and advance paid cannot exceed total.', { variant: 'error' }); return; } const data = { ...form, totalAmount, advancePaidAmount, selectedDate: new Date(form.selectedDate).toISOString(), dueDate: new Date(form.dueDate).toISOString() }; try { setSaving(true); if (current) await apiClient.patch(`/bd-recovery/${current._id}`, data); else await apiClient.post('/bd-recovery', data); setDialog(''); enqueueSnackbar('Candidate saved', { variant: 'success' }); await load(); } catch (e) { enqueueSnackbar(getApiError(e), { variant: 'error' }); } finally { setSaving(false); } };
+  useEffect(() => { load(); }, [load]); useEffect(() => { if (isAdmin) loadSettings(); if (canAlert) loadLogs(); }, [loadSettings, loadLogs, isAdmin, canAlert]);
+  const [installment, setInstallment] = useState('');
+  const paidAfterSave = current ? current.paidAmount + Number(installment || 0) : Number(form.advancePaidAmount || 0);
+  const [otherTechnology, setOtherTechnology] = useState(false);
+  const openForm = (item) => { setOtherTechnology(Boolean(item && !technologies.some(option => option.name === item.technology))); setInstallment(''); setCurrent(item || null); setForm(item ? { name: item.name, surname: item.surname, mobile: item.mobile, email: item.email || '', technology: item.technology, selectedDate: dateInput(item.selectedDate), company: item.company, totalAmount: item.totalAmount, advancePaidAmount: item.advancePaidAmount, dueDate: dateInput(item.dueDate) } : empty); setDialog('candidate'); };
+  useEffect(() => { if (searchParams.get('action') === 'add' && canWrite) { setOtherTechnology(false); setCurrent(null); setForm(empty); setDialog('candidate'); const next = new URLSearchParams(searchParams); next.delete('action'); setSearchParams(next, { replace: true }); } }, [searchParams, setSearchParams, canWrite]);
+  const saveCandidate = async () => { const totalAmount = Number(form.totalAmount); const advancePaidAmount = Number(form.advancePaidAmount); if (!form.name || !form.surname || !/^\d{10}$/.test(form.mobile) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email) || !form.technology.trim() || !form.company || !form.selectedDate || !form.dueDate || !Number.isFinite(totalAmount) || !Number.isFinite(advancePaidAmount) || totalAmount < 0 || advancePaidAmount < 0 || paidAfterSave > totalAmount || (current && installment && Number(installment) < 0.01)) { enqueueSnackbar('Complete all fields including a valid email. Mobile must be 10 digits and advance paid cannot exceed total.', { variant: 'error' }); return; } const data = { ...form, technology: form.technology.trim(), totalAmount, advancePaidAmount, ...(current && installment && { installmentAmount: Number(installment) }), selectedDate: new Date(form.selectedDate).toISOString(), dueDate: new Date(form.dueDate).toISOString() }; try { setSaving(true); if (current) await apiClient.patch(`/bd-recovery/${current._id}`, data); else await apiClient.post('/bd-recovery', data); setDialog(''); enqueueSnackbar('Candidate saved', { variant: 'success' }); await load(); } catch (e) { enqueueSnackbar(getApiError(e), { variant: 'error' }); } finally { setSaving(false); } };
   const recordPayment = async () => { const amount = Number(payment.amount); if (!(amount > 0) || amount > current.pendingAmount) { enqueueSnackbar('Enter a payment greater than zero and no more than the pending amount.', { variant: 'error' }); return; } try { setSaving(true); await apiClient.post(`/bd-recovery/${current._id}/payments`, { amount, note: payment.note }); setDialog(''); enqueueSnackbar('Payment recorded', { variant: 'success' }); await load(); } catch (e) { enqueueSnackbar(getApiError(e), { variant: 'error' }); } finally { setSaving(false); } };
+  const saveRemark = async () => {
+    try {
+      setSaving(true);
+      const response = await apiClient.post(`/bd-recovery/${current._id}/remarks`, { text: remark.trim() });
+      setCurrent({ ...current, remarks: response.data.data });
+      setRemark('');
+      await load(meta.page);
+    } catch (error) { enqueueSnackbar(getApiError(error), { variant: 'error' }); }
+    finally { setSaving(false); }
+  };
+  const showActivity = async () => {
+    try {
+      const response = await apiClient.get('/bd-recovery/activity');
+      setActivity(response.data.data);
+      setDialog('activity');
+    } catch (error) { enqueueSnackbar(getApiError(error), { variant: 'error' }); }
+  };
   const saveSettings = async () => { try { setSaving(true); const r = await apiClient.put('/bd-recovery/settings', { ownerEmail: settings.ownerEmail, ownerMobile: settings.ownerMobile, reminderDay: settings.reminderDay, reminderTime: settings.reminderTime, autoReminders: settings.autoReminders, paymentMobile: settings.paymentMobile, paymentUpi: settings.paymentUpi }); setSettings((s) => ({ ...s, ...r.data.data })); enqueueSnackbar('Settings saved', { variant: 'success' }); } catch (e) { enqueueSnackbar(getApiError(e), { variant: 'error' }); } finally { setSaving(false); } };
   const whatsAppNotice = () => enqueueSnackbar('WhatsApp reminders are coming soon.', { variant: 'info', autoHideDuration: 3000, preventDuplicate: true });
   const [alertTarget, setAlertTarget] = useState(null);
@@ -120,19 +169,21 @@ export function BDRecoveryPage() {
     <PageHeader
       title={tab === 1 ? 'Alert delivery history' : tab === 2 ? 'BD Recovery Settings' : 'BD Recovery'}
       description={tab === 1 ? 'Review student and owner notifications, delivery channels, and retry failed alerts.' : tab === 2 ? 'Manage reminder delivery and payment details.' : 'Track candidate payments, manage monthly reminders, and review delivery history.'}
-      action={tab === 0 ? (readOnly ? <Chip icon={<LockOutlined />} label="Read Only Access" variant="outlined" /> : (
+      action={tab === 0 ? (
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
-          {!isAdmin && <Chip label="Read/Write Access" color="success" variant="outlined" />}
-          {isAdmin && <>
+          {isAdmin && <Button onClick={showActivity}>Candidate activity</Button>}
+          {readOnly && <Chip icon={<LockOutlined />} label="Read only" />}
+          {!isAdmin && canWrite && <Chip label="Read/Write Access" color="success" variant="outlined" />}
+          {canAlert && <>
             <Tooltip title="Send reminders"><span><IconButton aria-label="Send reminders" onClick={() => setAlertTarget({ type: 'students' })} disabled={saving} sx={{ width: 48, height: 48, color: 'primary.main', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', '&:hover': { bgcolor: 'action.hover' } }}><NotificationsActive /></IconButton></span></Tooltip>
             <Tooltip title="Send owner summary"><span><IconButton aria-label="Send owner summary" onClick={() => { setOwnerAddresses([settings.ownerEmail, 'swadatkar@gmail.com'].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ')); setAlertTarget({ type: 'owner' }); }} disabled={saving} sx={{ width: 48, height: 48, color: 'primary.main', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', '&:hover': { bgcolor: 'action.hover' } }}><EmailOutlined /></IconButton></span></Tooltip>
           </>}
-          <Tooltip title="Import Excel"><IconButton aria-label="Import Excel" onClick={() => setImportOpen(true)} sx={{ width: 48, height: 48, color: 'primary.main', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', '&:hover': { bgcolor: 'action.hover' } }}><UploadFile /></IconButton></Tooltip>
-          <Tooltip title="Add candidate"><IconButton aria-label="Add candidate" onClick={() => openForm()} sx={{ width: 48, height: 48, color: '#fff', bgcolor: 'primary.main', boxShadow: '0 8px 20px rgba(100,45,255,.25)', '&:hover': { bgcolor: 'primary.dark' } }}><Add /></IconButton></Tooltip>
+          {canWrite && <><Tooltip title="Import Excel"><IconButton aria-label="Import Excel" onClick={() => setImportOpen(true)} sx={{ width: 48, height: 48, color: 'primary.main', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', '&:hover': { bgcolor: 'action.hover' } }}><UploadFile /></IconButton></Tooltip>
+          <Tooltip title="Add candidate"><IconButton aria-label="Add candidate" onClick={() => openForm()} sx={{ width: 48, height: 48, color: '#fff', bgcolor: 'primary.main', boxShadow: '0 8px 20px rgba(100,45,255,.25)', '&:hover': { bgcolor: 'primary.dark' } }}><Add /></IconButton></Tooltip></>}
         </Stack>
-      )) : null}
+      ) : null}
     />
-    {readOnly && <Alert severity="info" sx={{ mb: 2 }}>This account has read-only access to BD Recovery. Editing, payment recording, deleting, alerts, and settings require Read/Write Access or an admin account.</Alert>}
+    {readOnly && <Alert severity="info" sx={{ mb: 2 }}>This account has read-only access to BD Recovery. You can add follow-up remarks.</Alert>}
     {tab === 0 && <Paper sx={{ p: { xs: 1.25, sm: 2 }, minWidth: 0, borderRadius: 3, background: (theme) => theme.palette.mode === 'light' ? 'linear-gradient(135deg, rgba(255,255,255,.88), rgba(239,246,255,.82))' : undefined, bgcolor: 'background.paper', borderColor: 'rgba(148,163,184,.22)' }}>
       <Box sx={{ display: 'grid', gap: 1.5, mb: 2, minWidth: 0 }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1.55fr) minmax(280px,1fr)' }, alignItems: 'end', gap: { xs: 1.25, sm: 1.5 }, minWidth: 0 }}>
@@ -161,8 +212,29 @@ export function BDRecoveryPage() {
         </Box>
         {period === 'custom' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ maxWidth: 420, ml: { lg: 'auto' } }}><TextField size="small" type="date" label="From date" value={customRange.from} onChange={(event) => setCustomRange((range) => ({ ...range, from: event.target.value }))} slotProps={{ inputLabel: { shrink: true } }} /><TextField size="small" type="date" label="To date" value={customRange.to} onChange={(event) => setCustomRange((range) => ({ ...range, to: event.target.value }))} slotProps={{ inputLabel: { shrink: true } }} /></Stack>}
       </Box>
-    {error ? <EmptyState error={error} onRetry={load} /> : loading ? <Box sx={{ display: 'grid', placeItems: 'center', p: 5 }}><CircularProgress /></Box> : !items.length ? <EmptyState title="No recovery candidates" description="Add a candidate to begin tracking payments." /> : <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 1600, tableLayout: 'fixed', '& .MuiTableCell-root': { px: 1.25, py: 1.6, overflowWrap: 'anywhere', verticalAlign: 'top' }, '& .MuiTableHead-root .MuiTableCell-root': { bgcolor: 'action.hover', fontSize: 11, fontWeight: 750, letterSpacing: '.045em', lineHeight: 1.35 } }}><TableHead><TableRow>{[['Full Name',185],['Mobile',125],['Email',190],['Technology',125],['Selected Date',110],['Selected Company',180],['Total Amount',110],['Advance Paid',105],['Pending Amount',110],['Due Date',125],['Status',105],['Actions',175]].map(([x,width]) => <TableCell key={x} sx={{ width, ...( ['Mobile','Selected Date','Due Date'].includes(x) && { whiteSpace: 'nowrap' }) }}>{x}</TableCell>)}</TableRow></TableHead><TableBody>{items.map((x) => <TableRow key={x._id} hover><TableCell>{[x.name, x.surname].filter((part) => part && part.toUpperCase() !== 'NA').join(' ') || 'NA'}</TableCell><TableCell sx={{ minWidth: 125, whiteSpace: 'nowrap', overflowWrap: 'normal' }}>{x.mobile}</TableCell><TableCell>{x.email || '—'}</TableCell><TableCell>{x.technology}</TableCell><TableCell sx={{ minWidth: 110, whiteSpace: 'nowrap', overflowWrap: 'normal' }}>{dateInput(x.selectedDate)}</TableCell><TableCell>{x.company}</TableCell><TableCell>{money(x.totalAmount)}</TableCell><TableCell>{money(x.paidAmount)}</TableCell><TableCell>{money(x.pendingAmount)}</TableCell><TableCell sx={{ minWidth: 125, whiteSpace: 'nowrap', overflowWrap: 'normal' }}>{dateInput(x.dueDate)}</TableCell><TableCell><Chip size="small" label={x.status} color={x.status === 'Paid' ? 'success' : x.status === 'Overdue' ? 'error' : 'warning'} /></TableCell><TableCell sx={{ whiteSpace: 'nowrap' }}>{!canWrite ? <Tooltip title="Read Only Access"><Button disabled sx={{ filter: 'blur(1.5px)' }}>Read only</Button></Tooltip> : <><IconButton aria-label="Edit candidate" onClick={() => openForm(x)}><Edit /></IconButton>{x.pendingAmount > 0 && <IconButton aria-label="Record payment" onClick={() => { setCurrent(x); setPayment({ amount: '', note: '' }); setDialog('payment'); }}><Payments /></IconButton>}<IconButton aria-label={`Delete ${x.name} ${x.surname}`} color="error" onClick={() => setDeleteCandidate(x)}><DeleteOutlined /></IconButton>{isAdmin && <Tooltip title="Send reminder"><IconButton color="primary" aria-label={`Send reminder to ${x.name} ${x.surname}`} onClick={() => setAlertTarget({ type: 'students', candidateId: x._id })}><NotificationsActive /></IconButton></Tooltip>}</>}</TableCell></TableRow>)}</TableBody></Table><TablePagination component="div" count={meta.total} page={meta.page - 1} rowsPerPage={meta.limit} rowsPerPageOptions={[10,20,50]} onPageChange={(_e,p) => load(p + 1)} onRowsPerPageChange={(e) => setMeta((m) => ({ ...m, page: 1, limit: Number(e.target.value) }))} /></TableContainer>}</Paper>}
-    {tab === 1 && <Paper sx={{ p: { xs: 1, sm: 2 }, minWidth: 0, borderRadius: 3 }}>{logs.length ? <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: { xs: 760, md: 920 }, '& .MuiTableCell-root': { px: { xs: 1, sm: 1.5 }, py: 1.25, verticalAlign: 'top' }, '& .MuiTableHead-root .MuiTableCell-root': { bgcolor: 'action.hover', fontSize: 11, fontWeight: 750, letterSpacing: '.04em', whiteSpace: 'nowrap' } }}><TableHead><TableRow><TableCell sx={{ width: 170 }}>Recipient</TableCell><TableCell sx={{ width: 130 }}>Type</TableCell><TableCell sx={{ width: 175 }}>When</TableCell><TableCell sx={{ width: 100 }}>Channel</TableCell><TableCell sx={{ width: 300 }}>Message</TableCell><TableCell sx={{ width: 90 }}>Status</TableCell><TableCell sx={{ width: 90 }} /></TableRow></TableHead><TableBody>{logs.map((x) => <TableRow key={x._id} hover><TableCell sx={{ overflowWrap: 'anywhere' }}>{x.recipient}</TableCell><TableCell>{x.type}</TableCell><TableCell>{new Date(x.sentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</TableCell><TableCell><Chip size="small" variant="outlined" label={x.channel} /></TableCell><TableCell sx={{ width: 300, maxWidth: 300 }}><Typography variant="body2" color="text.secondary" sx={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere' }}>{x.message}</Typography><Button size="small" onClick={() => setSelectedLog(x)} sx={{ mt: 0.25, px: 0, minWidth: 0 }}>View message</Button></TableCell><TableCell><Chip size="small" label={x.status} color={x.status === 'Sent' ? 'success' : 'error'} /></TableCell><TableCell>{x.status === 'Failed' && isAdmin && <Button size="small" onClick={() => x.channel === 'whatsapp' ? whatsAppNotice() : retry(x._id)}>Retry</Button>}</TableCell></TableRow>)}</TableBody></Table></TableContainer> : <EmptyState title="No alerts sent yet" description="Manual and scheduled deliveries will appear here." />}</Paper>}
+    {error ? <EmptyState error={error} onRetry={load} /> : loading ? <Box sx={{ display: 'grid', placeItems: 'center', p: 5 }}><CircularProgress /></Box> : !items.length ? <EmptyState title="No recovery candidates" description="Add a candidate to begin tracking payments." /> : <Box className="bd-candidates" sx={{ bgcolor: 'background.paper', borderColor: 'divider', '--bd-line': theme => theme.palette.divider, '--bd-muted': theme => theme.palette.text.secondary, '--bd-accent': theme => theme.palette.primary.main, '--bd-tint': theme => theme.palette.action.hover }}>
+      <Table size="small" aria-label="Recovery candidates">
+        <TableHead><TableRow>{['Candidate', 'Placement', 'Collections', 'Payment status', 'Actions'].map(label => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
+        <TableBody>{items.map(x => {
+          const fullName = [x.name, x.surname].filter(part => part && part.toUpperCase() !== 'NA').join(' ') || 'NA';
+          const progress = x.totalAmount > 0 ? Math.max(0, Math.min(100, 100 * x.paidAmount / x.totalAmount)) : 0;
+          return <TableRow hover key={x._id}>
+            <TableCell><strong>{fullName}</strong><small>{x.mobile}</small><small>{x.email || '—'}</small></TableCell>
+            <TableCell><span className="bd-mobile-label">Placement</span><strong>{x.company}</strong><small>{x.technology}</small><small>Selected {displayDate(x.selectedDate)}</small></TableCell>
+            <TableCell><span className="bd-mobile-label">Collections</span><strong>{money(x.paidAmount)} <span className="bd-total">of {money(x.totalAmount)}</span></strong>
+              <div className="bd-progress" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div><small>{money(x.pendingAmount)} pending</small></TableCell>
+            <TableCell><Chip variant="outlined" size="small" label={x.status} color={x.status === 'Paid' ? 'success' : x.status === 'Overdue' ? 'error' : 'warning'} /><small>Due {displayDate(x.dueDate)}</small></TableCell>
+            <TableCell><div className="bd-actions">
+              <Tooltip title={`Follow-ups (${x.remarks?.length || 0})`}><IconButton aria-label={`Follow-ups for ${fullName}`} onClick={() => { setCurrent(x); setRemark(''); setDialog('remarks'); }}><ChatBubbleOutlined /></IconButton></Tooltip>
+              <Tooltip title="Installments"><IconButton aria-label="Installments" onClick={() => { setCurrent(x); setPayment({ amount: '', note: '' }); setDialog('payment'); }}><Payments /></IconButton></Tooltip>
+              {canWrite && <Tooltip title="Edit candidate"><IconButton aria-label="Edit candidate" onClick={() => openForm(x)}><Edit /></IconButton></Tooltip>}
+              {canAlert && <Tooltip title="Send reminder"><IconButton aria-label={`Send reminder to ${fullName}`} onClick={() => setAlertTarget({ type: 'students', candidateId: x._id })}><NotificationsActive /></IconButton></Tooltip>}
+              {canWrite && <Tooltip title="Delete candidate"><IconButton aria-label={`Delete ${fullName}`} color="error" onClick={() => setDeleteCandidate(x)}><DeleteOutlined /></IconButton></Tooltip>}
+            </div></TableCell>
+          </TableRow>;
+        })}</TableBody>
+      </Table><TablePagination component="div" count={meta.total} page={meta.page - 1} rowsPerPage={meta.limit} rowsPerPageOptions={[10,20,50,{ value: -1, label: 'All' }]} onPageChange={(_e,p) => load(p + 1)} onRowsPerPageChange={(e) => setMeta((m) => ({ ...m, page: 1, limit: Number(e.target.value) }))} /></Box>}</Paper>}
+    {tab === 1 && <Paper sx={{ p: { xs: 1, sm: 2 }, minWidth: 0, borderRadius: 3 }}>{logs.length ? <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: { xs: 760, md: 920 }, '& .MuiTableCell-root': { px: { xs: 1, sm: 1.5 }, py: 1.25, verticalAlign: 'top' }, '& .MuiTableHead-root .MuiTableCell-root': { bgcolor: 'action.hover', fontSize: 11, fontWeight: 750, letterSpacing: '.04em', whiteSpace: 'nowrap' } }}><TableHead><TableRow><TableCell sx={{ width: 170 }}>Recipient</TableCell><TableCell sx={{ width: 130 }}>Type</TableCell><TableCell sx={{ width: 175 }}>When</TableCell><TableCell sx={{ width: 100 }}>Channel</TableCell><TableCell sx={{ width: 300 }}>Message</TableCell><TableCell sx={{ width: 90 }}>Status</TableCell><TableCell sx={{ width: 90 }} /></TableRow></TableHead><TableBody>{logs.map((x) => <TableRow key={x._id} hover><TableCell sx={{ overflowWrap: 'anywhere' }}>{x.recipient}</TableCell><TableCell>{x.type}</TableCell><TableCell>{new Date(x.sentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</TableCell><TableCell><Chip size="small" variant="outlined" label={x.channel} /></TableCell><TableCell sx={{ width: 300, maxWidth: 300 }}><Typography variant="body2" color="text.secondary" sx={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere' }}>{x.message}</Typography><Button size="small" onClick={() => setSelectedLog(x)} sx={{ mt: 0.25, px: 0, minWidth: 0 }}>View message</Button></TableCell><TableCell><Chip size="small" label={x.status} color={x.status === 'Sent' ? 'success' : 'error'} /></TableCell><TableCell>{x.status === 'Failed' && canAlert && <Button size="small" onClick={() => x.channel === 'whatsapp' ? whatsAppNotice() : retry(x._id)}>Retry</Button>}</TableCell></TableRow>)}</TableBody></Table></TableContainer> : <EmptyState title="No alerts sent yet" description="Manual and scheduled deliveries will appear here." />}</Paper>}
     {tab === 2 && isAdmin && <Paper sx={{ p: { xs: 2, sm: 3 }, width: '100%', maxWidth: 760, boxSizing: 'border-box' }}><Typography variant="h6" sx={{ mb: 2 }}>BD Recovery settings</Typography><Stack spacing={2}><TextField fullWidth label="Owner email" type="email" value={settings.ownerEmail || ''} onChange={(e) => setSettings({ ...settings, ownerEmail: e.target.value })} /><TextField fullWidth label="Owner mobile (10 digits)" value={settings.ownerMobile || ''} onChange={(e) => setSettings({ ...settings, ownerMobile: e.target.value })} /><TextField fullWidth label="UPI-linked mobile number (10 digits)" type="tel" value={settings.paymentMobile || ''} onChange={(e) => setSettings({ ...settings, paymentMobile: e.target.value })} />
       <TextField fullWidth label="Payment UPI ID" value={settings.paymentUpi || ''} helperText="Enter a UPI ID, a UPI-linked mobile number, or both for candidate reminders." onChange={(e) => setSettings({ ...settings, paymentUpi: e.target.value })} />
       <Stack direction="row" alignItems="center" spacing={1}>
@@ -182,6 +254,24 @@ export function BDRecoveryPage() {
           slotProps={{ inputLabel: { shrink: true } }} onChange={e => setSettings({ ...settings, reminderTime: e.target.value })} />
       </Stack>
       <Button variant="contained" onClick={saveSettings} disabled={saving || !settings.reminderTime} sx={{ alignSelf: 'flex-start' }}>Save settings</Button></Stack></Paper>}
+    <Dialog open={dialog === 'remarks'} onClose={saving ? undefined : () => setDialog('')} fullWidth maxWidth="sm">
+      <DialogTitle>Follow-ups · {current?.name} {current?.surname}</DialogTitle>
+      <DialogContent dividers>
+        {current?.remarks?.length ? <ol>{[...current.remarks].reverse().map(entry => <li key={entry._id}>
+          <Typography variant="subtitle2">{actorLabel(entry.author, entry.authorRole)} · {new Date(entry.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.text}</Typography>
+        </li>)}</ol> : <Typography sx={{ mb: 2 }}>No follow-ups yet.</Typography>}
+        <TextField fullWidth multiline label="Follow-up remark" value={remark} disabled={saving} inputProps={{ maxLength: 1000 }} onChange={event => setRemark(event.target.value)} />
+      </DialogContent>
+      <DialogActions><Button disabled={saving} onClick={() => setDialog('')}>Close</Button><Button disabled={saving || !remark.trim()} onClick={saveRemark}>Add remark</Button></DialogActions>
+    </Dialog>
+    <Dialog open={dialog === 'activity' && isAdmin} onClose={() => setDialog('')} fullWidth maxWidth="md">
+      <DialogTitle>Candidate activity</DialogTitle>
+      <DialogContent dividers>{activity.length ? <Table size="small"><TableHead><TableRow>{['Date and time (IST)', 'Candidate', 'User', 'Action'].map(label => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
+        <TableBody>{activity.map((event, index) => <TableRow key={index}><TableCell>{new Date(event.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</TableCell><TableCell>{event.candidate}</TableCell><TableCell>{event.actor || 'Unavailable'}</TableCell><TableCell>{event.action}{event.text && <Typography variant="body2">{event.text}</Typography>}</TableCell></TableRow>)}</TableBody>
+      </Table> : <Typography>No candidate activity yet.</Typography>}</DialogContent>
+      <DialogActions><Button onClick={() => setDialog('')}>Close</Button></DialogActions>
+    </Dialog>
     <Dialog open={dialog === 'candidate'} onClose={() => setDialog('')} fullWidth maxWidth="sm">
       <DialogTitle>{current ? 'Edit candidate' : 'Add recovery candidate'}</DialogTitle>
       <DialogContent dividers>
@@ -190,18 +280,24 @@ export function BDRecoveryPage() {
           {candidateField('surname', 'Surname')}
           {candidateField('mobile', '10-digit mobile', 'tel', { maxLength: 10 })}
           {candidateField('email', 'Email', 'email')}
-          <TextField select fullWidth required label="Technology" value={form.technology}
-            slotProps={{ inputLabel: { shrink: true } }}
-            onChange={event => setForm({ ...form, technology: event.target.value })}>
-            {technologies.map(item => <MenuItem key={item._id} value={item.name}>{item.name}</MenuItem>)}
-          </TextField>
+          <Autocomplete options={[...technologies.map(item => item.name), 'Other']}
+            value={otherTechnology ? 'Other' : form.technology || null}
+            onChange={(_event, value) => {
+              setOtherTechnology(value === 'Other');
+              setForm(previous => ({ ...previous, technology: value === 'Other' ? '' : value || '' }));
+            }}
+            renderInput={params => <TextField {...params} required label="Technology" placeholder="Search technologies" />} />
+          {otherTechnology && <TextField autoFocus fullWidth required label="Enter technology" value={form.technology}
+            slotProps={{ htmlInput: { maxLength: 100 } }}
+            onChange={event => setForm(previous => ({ ...previous, technology: event.target.value }))} />}
           {candidateField('company', 'Selected company')}
           {candidateField('selectedDate', 'Selected date', 'date')}
           {candidateField('dueDate', 'Due date', 'date')}
           {candidateField('totalAmount', 'Total amount', 'number', { min: 0, step: 'any' })}
-          {candidateField('advancePaidAmount', 'Advance paid', 'number', { min: 0, step: 'any' })}
+          {current ? <TextField label="Next installment (₹)" type="number" value={installment} onChange={event => setInstallment(event.target.value)} inputProps={{ min: 0.01, step: '0.01' }} /> : candidateField('advancePaidAmount', 'First installment (₹)', 'number', { min: 0, step: '0.01' })}
+          {current && <PaymentHistory candidate={current} />}
           <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
-            Pending amount: {money(Number(form.totalAmount || 0) - Number(form.advancePaidAmount || 0))}
+            Total paid: {money(paidAfterSave)} · Pending: {money(Number(form.totalAmount || 0) - paidAfterSave)}
           </Typography>
         </Box>
       </DialogContent>
@@ -210,9 +306,9 @@ export function BDRecoveryPage() {
         <Button variant="contained" onClick={saveCandidate} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
       </DialogActions>
     </Dialog>
-    <Dialog open={dialog === 'payment'} onClose={() => setDialog('')} fullWidth maxWidth="xs"><DialogTitle>Record payment · {current?.name} {current?.surname}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><Typography>Pending amount: {money(current?.pendingAmount)}</Typography>{Boolean(current?.payments?.length) && <Box><Typography variant="subtitle2" sx={{ mb: 1 }}>Payment history</Typography>{current.payments.map((p) => <Typography key={p._id} variant="body2">{new Date(p.paidAt).toLocaleDateString('en-IN')} · {money(p.amount)}{p.note ? ` · ${p.note}` : ''}</Typography>)}</Box>}<TextField label="Payment amount" type="number" value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })} inputProps={{ min: 0.01, max: current?.pendingAmount, step: 'any' }} required /><TextField label="Note (optional)" value={payment.note} onChange={(e) => setPayment({ ...payment, note: e.target.value })} multiline /></Stack></DialogContent><DialogActions><Button onClick={() => setDialog('')}>Cancel</Button><Button variant="contained" onClick={recordPayment} disabled={saving}>Record payment</Button></DialogActions></Dialog>
+    <Dialog open={dialog === 'payment'} onClose={() => setDialog('')} fullWidth maxWidth="xs"><DialogTitle>Installments · {current?.name} {current?.surname}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><Typography>Pending amount: {money(current?.pendingAmount)}</Typography><PaymentHistory candidate={current} />{canWrite && current?.pendingAmount > 0 && <><TextField label="Payment amount" type="number" value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })} inputProps={{ min: 0.01, max: current?.pendingAmount, step: 'any' }} required /><TextField label="Note (optional)" value={payment.note} onChange={(e) => setPayment({ ...payment, note: e.target.value })} multiline /></>}</Stack></DialogContent><DialogActions><Button onClick={() => setDialog('')}>Close</Button>{canWrite && current?.pendingAmount > 0 && <Button variant="contained" onClick={recordPayment} disabled={saving}>Save installment</Button>}</DialogActions></Dialog>
     <Dialog open={Boolean(selectedLog)} onClose={() => setSelectedLog(null)} fullWidth maxWidth="sm"><DialogTitle>Alert message</DialogTitle><DialogContent><Stack spacing={1} sx={{ pt: 0.5 }}><Typography variant="body2" color="text.secondary">{selectedLog?.type} · {selectedLog?.channel} · {selectedLog ? new Date(selectedLog.sentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''}</Typography><Paper variant="outlined" sx={{ p: 2, maxHeight: '55vh', overflowY: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', borderRadius: 2 }}>{selectedLog?.message}</Paper></Stack></DialogContent><DialogActions><Button onClick={() => setSelectedLog(null)}>Close</Button></DialogActions></Dialog>
     <RecoveryImportDialog open={importOpen} onClose={() => setImportOpen(false)} onImported={load} />
-    <ConfirmDialog open={Boolean(deleteCandidate)} title="Delete recovery candidate?" message={`${deleteCandidate?.name || 'This candidate'} will be permanently removed along with their payment history. This cannot be undone.`} confirmLabel="Delete candidate" busy={deleting} onClose={() => setDeleteCandidate(null)} onConfirm={removeCandidate} />
+    <ConfirmDialog open={Boolean(deleteCandidate)} title="Delete recovery candidate?" message={`${deleteCandidate?.name || 'This candidate'} will be removed from BD Recovery. Their activity history will remain available to admins.`} confirmLabel="Delete candidate" busy={deleting} onClose={() => setDeleteCandidate(null)} onConfirm={removeCandidate} />
   </Box>;
 }

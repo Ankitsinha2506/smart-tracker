@@ -258,7 +258,7 @@ export function AppLayout() {
           {(user.role === 'admin' || user.role === 'bd_recovery') && to === '/bd-recovery' && location.pathname.startsWith('/bd-recovery') && !compactSidebar && (
             <List dense disablePadding sx={{ pl: 3, pb: 0.5 }}>
               {[
-                ['alerts', 'Alert Log', <NotificationsNoneRounded key="alerts" />],
+                ...(user.role === 'admin' || user.recoveryAlerts ? [['alerts', 'Alert Log', <NotificationsNoneRounded key="alerts" />]] : []),
                 ...(user.role === 'admin' ? [['settings', 'BD Recovery Settings', <Settings key="settings" />]] : []),
               ].map(([section, childLabel, childIcon]) => (
                 <ListItemButton

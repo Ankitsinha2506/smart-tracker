@@ -35,7 +35,7 @@ import { apiClient, getApiError } from '../../services/apiClient.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useAuth } from '../../app/AuthContext.jsx';
 
-const empty = { name: '', email: '', password: '', role: 'staff', status: 'active', student: '', recoveryAccess: 'read_only' };
+const empty = { name: '', email: '', password: '', role: 'staff', status: 'active', student: '', recoveryAlerts: false, recoveryAccess: 'read_only' };
 const userFieldProps = {
   size: 'small',
   slotProps: { inputLabel: { shrink: true }, input: { notched: false } },
@@ -91,6 +91,7 @@ export function UsersPage() {
             role: user.role,
             status: user.status,
             student: user.student?._id || user.student || '',
+            recoveryAlerts: Boolean(user.recoveryAlerts),
             recoveryAccess: user.recoveryAccess || 'read_only',
           }
         : empty,
@@ -105,7 +106,7 @@ export function UsersPage() {
           ...(dialog.user.role !== 'admin' && { role: form.role }),
           status: form.status,
           student: form.role === 'student' ? form.student || null : null,
-          ...(form.role === 'bd_recovery' && { recoveryAccess: form.recoveryAccess }),
+          ...(form.role === 'bd_recovery' && { recoveryAlerts: form.recoveryAlerts, recoveryAccess: form.recoveryAccess }),
         };
         await apiClient.patch(`/auth/users/${dialog.user._id}`, payload);
       } else {
@@ -115,7 +116,7 @@ export function UsersPage() {
           password: form.password,
           role: form.role,
           ...(form.role === 'student' && { student: form.student }),
-          ...(form.role === 'bd_recovery' && { recoveryAccess: form.recoveryAccess }),
+          ...(form.role === 'bd_recovery' && { recoveryAlerts: form.recoveryAlerts, recoveryAccess: form.recoveryAccess }),
         });
       }
       enqueueSnackbar('User saved', { variant: 'success' });
@@ -331,6 +332,9 @@ export function UsersPage() {
                 <MenuItem value="read_write">Read/Write Access</MenuItem>
               </TextField>
             )}
+            {form.role === 'bd_recovery' && <TextField {...userFieldProps} select label="Alert access" value={form.recoveryAlerts ? 'enabled' : 'disabled'} onChange={event => setForm(value => ({ ...value, recoveryAlerts: event.target.value === 'enabled' }))}>
+              <MenuItem value="disabled">Disabled</MenuItem><MenuItem value="enabled">Send reminders and view alert history</MenuItem>
+            </TextField>}
             {form.role === 'student' && (
               <TextField
                 {...userFieldProps}

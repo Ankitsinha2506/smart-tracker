@@ -1,0 +1,44 @@
+.bd-candidates {
+  container-type: inline-size;
+  border: 1px solid;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.bd-candidates table { width: 100%; min-width: 0; table-layout: auto; }
+.bd-candidates thead th {
+  padding: 12px 16px;
+  background: var(--bd-tint);
+  color: var(--bd-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .065em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bd-candidates tbody td { padding: 15px 16px; vertical-align: middle; }
+.bd-candidates tbody td:first-child { max-width: 270px; overflow-wrap: anywhere; }
+.bd-candidates strong { display: block; font-size: 14px; font-weight: 650; }
+.bd-candidates small { display: block; margin-top: 3px; color: var(--bd-muted); font-size: 12px; line-height: 1.45; }
+.bd-candidates td:nth-child(3) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bd-total { font-size: 12px; font-weight: 400; color: var(--bd-muted); }
+.bd-progress { height: 4px; max-width: 170px; background: var(--bd-tint); border-radius: 4px; margin: 7px 0 4px; overflow: hidden; }
+.bd-progress i { display: block; height: 100%; background: var(--bd-accent); border-radius: inherit; }
+.bd-candidates .MuiChip-root { max-width: none; font-weight: 650; border-radius: 8px; }
+.bd-actions { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--bd-line); border-radius: 10px; }
+.bd-actions .MuiIconButton-root { width: 32px; height: 32px; border-radius: 6px; }
+.bd-actions .MuiSvgIcon-root { font-size: 18px; }
+.bd-actions .MuiIconButton-root:focus-visible { outline: 2px solid var(--bd-accent); }
+.bd-mobile-label { display: none; }
+
+@container (max-width: 960px) {
+  .bd-candidates table, .bd-candidates tbody { display: block; }
+  .bd-candidates thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bd-candidates tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; padding: 16px; border-bottom: 1px solid var(--bd-line); }
+  .bd-candidates tbody td { display: block; padding: 0; min-width: 0; border: 0; overflow-wrap: anywhere; }
+  .bd-candidates tbody td:first-child { max-width: none; }
+  .bd-candidates tbody td:nth-child(3) { white-space: normal; }
+  .bd-candidates tbody td:last-child { grid-column: 1 / -1; }
+  .bd-mobile-label { display: block; font-size: 11px; font-weight: 600; color: var(--bd-muted); margin-bottom: 4px; }
+  .bd-actions .MuiIconButton-root { width: 40px; height: 40px; }
+  .bd-candidates .MuiTablePagination-toolbar { flex-wrap: wrap; justify-content: flex-end; padding: 6px 12px; }
+}
