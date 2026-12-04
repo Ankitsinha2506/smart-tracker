@@ -105,7 +105,7 @@ export function UsersPage() {
           name: form.name,
           ...(dialog.user.role !== 'admin' && { role: form.role }),
           status: form.status,
-          student: form.role === 'student' ? form.student || null : null,
+          ...(form.role === 'student' && { student: form.student || null }),
           ...(form.role === 'bd_recovery' && { recoveryAlerts: form.recoveryAlerts, recoveryAccess: form.recoveryAccess }),
         };
         await apiClient.patch(`/auth/users/${dialog.user._id}`, payload);

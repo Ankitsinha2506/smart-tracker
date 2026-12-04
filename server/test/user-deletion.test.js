@@ -37,3 +37,21 @@ test('recreating an account reclaims only matching legacy-deleted records', asyn
   await assert.rejects(createUserAccount({ ...input, name: '' }), { name: 'ValidationError' });
   assert.equal(calls.length, 1, 'invalid input must not remove any records');
 });
+
+test('editing BD permissions clears empty student links and preserves real links on unrelated edits', async t => {
+  const { User } = await import('../src/models/User.js');
+  const { updateUserAccount } = await import('../src/services/auth.service.js');
+  t.mock.method(User, 'findByIdAndUpdate', async (_id, update) => update);
+  const permissions = { role: 'bd_recovery', recoveryAccess: 'read_write', recoveryAlerts: true };
+  for (const payload of [permissions, { ...permissions, student: null }]) {
+    assert.deepEqual(await updateUserAccount('existing-user', payload), {
+      $set: permissions, $unset: { student: 1 },
+    });
+  }
+  assert.deepEqual(await updateUserAccount('student-user', { name: 'Updated name' }), {
+    $set: { name: 'Updated name' },
+  });
+  assert.deepEqual(await updateUserAccount('student-user', { role: 'student', student: 'linked-id' }), {
+    $set: { role: 'student', student: 'linked-id' },
+  });
+});

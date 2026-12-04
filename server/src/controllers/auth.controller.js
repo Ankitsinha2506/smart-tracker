@@ -72,11 +72,7 @@ export const createUser = asyncHandler(async (request, response) => {
 });
 
 export const updateUser = asyncHandler(async (request, response) => {
-  const update = { $set: request.body };
-  const user = await User.findByIdAndUpdate(request.params.id, update, {
-    new: true,
-    runValidators: true,
-  });
+  const user = await authService.updateUserAccount(request.params.id, request.body);
   if (!user) throw new ApiError(404, 'User not found');
   await recordActivity(request, 'user.updated', 'User', user._id, {
     status: user.status,

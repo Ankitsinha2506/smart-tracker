@@ -108,6 +108,18 @@ export async function createUserAccount({ password, ...input }) {
   return user;
 }
 
+export async function updateUserAccount(userId, changes) {
+  const { student, ...fields } = changes;
+  const update = { $set: fields };
+  // The sparse unique index skips missing student links, but indexes explicit nulls.
+  if (student === null || (fields.role && fields.role !== 'student')) {
+    update.$unset = { student: 1 };
+  } else if (student !== undefined) {
+    update.$set.student = student;
+  }
+  return User.findByIdAndUpdate(userId, update, { new: true, runValidators: true });
+}
+
 export async function permanentlyDeleteUser(userId, actorId) {
   if (String(userId) === String(actorId)) {
     throw new ApiError(422, 'You cannot delete your own Super Admin account');
