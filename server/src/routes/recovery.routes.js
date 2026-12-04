@@ -10,7 +10,17 @@ recoveryRouter.get('/payment-qr', controller.paymentQr);
 recoveryRouter.use(authenticate);
 recoveryRouter.post('/transfer/:studentId', authorize(USER_ROLES.ADMIN), validate(Joi.object({ studentId: Joi.string().hex().length(24).required() }), 'params'), validate(Joi.object({ company: Joi.string().trim().min(1).max(160).required(), totalAmount: Joi.number().min(0).required(), advancePaidAmount: Joi.number().min(0).required(), dueDate: Joi.date().required() }).custom((value, helpers) => value.advancePaidAmount > value.totalAmount ? helpers.error('any.invalid') : value)), controller.transferPlacedStudent);
 recoveryRouter.get('/', authorize(USER_ROLES.ADMIN, USER_ROLES.BD_RECOVERY), controller.list);
-recoveryRouter.get('/alerts/logs', authorize(USER_ROLES.ADMIN, USER_ROLES.BD_RECOVERY), controller.logs);
+const alertAccess = (req, res, next) => {
+  if (req.user.role === USER_ROLES.ADMIN || (req.user.role === USER_ROLES.BD_RECOVERY && req.user.recoveryAlerts)) return next();
+  return next(new ApiError(403, 'BD alert access is required'));
+};
+recoveryRouter.get('/alerts/logs', alertAccess, controller.logs);
+recoveryRouter.get('/activity', authorize(USER_ROLES.ADMIN), controller.activity);
+recoveryRouter.post('/:id/remarks', authorize(USER_ROLES.ADMIN, USER_ROLES.BD_RECOVERY),
+  validate(Joi.object({ id: Joi.string().hex().length(24).required() }), 'params'),
+  validate(Joi.object({ text: Joi.string().trim().max(1000).required() })), controller.remark);
+recoveryRouter.post('/alerts', alertAccess, validate(Joi.object({ type: Joi.string().valid('all', 'students', 'owner').default('all'), channel: Joi.string().valid('email', 'whatsapp').required(), recipients: Joi.when('type', { is: 'owner', then: Joi.array().items(Joi.string().trim().lowercase().email()).min(1), otherwise: Joi.forbidden() }), candidateId: Joi.when('type', { is: 'owner', then: Joi.forbidden(), otherwise: Joi.string().hex().length(24) }) })), controller.alerts);
+recoveryRouter.post('/alerts/logs/:id/retry', alertAccess, controller.retry);
 const recoveryWrite = (req, res, next) => {
   if (req.user.role === USER_ROLES.ADMIN || (req.user.role === USER_ROLES.BD_RECOVERY && req.user.recoveryAccess === 'read_write')) return next();
   return next(new ApiError(403, 'Read/write BD Recovery access is required'));
@@ -20,10 +30,8 @@ const recoveryId = Joi.object({ id: Joi.string().hex().length(24).required() });
 const candidate = Joi.object({ name: Joi.string().trim().min(1).max(120).required(), surname: Joi.string().trim().min(1).max(120).required(), mobile: Joi.string().pattern(/^\d{10}$/).required(), email: Joi.string().email().required(), technology: Joi.string().trim().min(1).max(100).required(), selectedDate: Joi.date().required(), company: Joi.string().trim().min(1).max(160).required(), totalAmount: Joi.number().min(0).required(), advancePaidAmount: Joi.number().min(0).required(), dueDate: Joi.date().required() }).custom((value, helpers) => value.advancePaidAmount > value.totalAmount ? helpers.error('any.invalid') : value);
 recoveryRouter.post('/import', validate(Joi.object({ rows: Joi.array().items(Joi.object().unknown(true)).min(1).max(50).required() })), controller.importCandidates);
 recoveryRouter.post('/', validate(candidate), controller.create);
-recoveryRouter.patch('/:id', validate(recoveryId, 'params'), validate(candidate), controller.update);
+recoveryRouter.patch('/:id', validate(recoveryId, 'params'), validate(candidate.keys({ advancePaidAmount: Joi.number().min(0).optional(), installmentAmount: Joi.number().min(0.01).optional() })), controller.update);
 recoveryRouter.delete('/:id', validate(recoveryId, 'params'), controller.remove);
 recoveryRouter.post('/:id/payments', validate(recoveryId, 'params'), validate(Joi.object({ amount: Joi.number().greater(0).required(), paidAt: Joi.date().optional(), note: Joi.string().max(500).allow('').optional() })), controller.payment);
 recoveryRouter.get('/settings', authorize(USER_ROLES.ADMIN), controller.settings);
 recoveryRouter.put('/settings', authorize(USER_ROLES.ADMIN), validate(Joi.object({ ownerEmail: Joi.string().email().allow('').optional(), ownerMobile: Joi.string().pattern(/^\d{10}$/).allow('').optional(), paymentMobile: Joi.string().trim().pattern(/^\d{10}$/).allow(''), paymentUpi: Joi.string().trim().max(255).pattern(/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/).allow(''), reminderDay: Joi.number().integer().min(1).max(31), reminderTime: Joi.string().pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/), autoReminders: Joi.boolean().optional() })), controller.updateSettings);
-recoveryRouter.post('/alerts', authorize(USER_ROLES.ADMIN), validate(Joi.object({ type: Joi.string().valid('all', 'students', 'owner').default('all'), channel: Joi.string().valid('email', 'whatsapp').required(), recipients: Joi.when('type', { is: 'owner', then: Joi.array().items(Joi.string().trim().lowercase().email()).min(1), otherwise: Joi.forbidden() }), candidateId: Joi.when('type', { is: 'owner', then: Joi.forbidden(), otherwise: Joi.string().hex().length(24) }) })), controller.alerts);
-recoveryRouter.post('/alerts/logs/:id/retry', authorize(USER_ROLES.ADMIN), controller.retry);

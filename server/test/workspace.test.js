@@ -131,3 +131,45 @@ test('monthly reminders respect IST time and the last day of a short month', asy
   await runMonthlyAlerts(new Date('2026-02-27T18:41:00Z'));
   assert.equal(claim.mock.callCount(), 1);
 });
+
+test('BD alert permission applies independently to logs, sends and retries', async () => {
+  const { recoveryRouter } = await import('../src/routes/recovery.routes.js');
+  for (const path of ['/alerts', '/alerts/logs', '/alerts/logs/:id/retry']) {
+    const route = recoveryRouter.stack.find(layer => layer.route?.path === path).route;
+    const check = route.stack[0].handle;
+    for (const [user, expected] of [
+      [{ role: 'bd_recovery', recoveryAccess: 'read_write' }, 403],
+      [{ role: 'bd_recovery', recoveryAccess: 'read_only', recoveryAlerts: true }, 200],
+      [{ role: 'staff', recoveryAlerts: true }, 403],
+      [{ role: 'admin' }, 200],
+    ]) {
+      let status;
+      check({ user }, {}, error => { status = error?.statusCode || 200; });
+      assert.equal(status, expected, path);
+    }
+  }
+});
+
+test('candidate edits and standalone installments share totals and preserve each recorder', async t => {
+  const { RecoveryCandidate } = await import('../src/models/RecoveryCandidate.js');
+  const { updateCandidate, recordPayment } = await import('../src/services/recovery.service.js');
+  const admin = '507f1f77bcf86cd799439011';
+  const sagar = '507f1f77bcf86cd799439012';
+  const candidate = new RecoveryCandidate({
+    name: 'Example', surname: 'Candidate', mobile: '9999999999', technology: 'Java',
+    company: 'Example', selectedDate: new Date(), totalAmount: 200000,
+    advancePaidAmount: 15000, openingRole: 'admin', createdByName: 'Admin', createdBy: admin,
+  });
+  t.mock.method(RecoveryCandidate, 'findOne', () => ({ select: async () => candidate }));
+  t.mock.method(candidate, 'save', () => candidate.validate());
+  await updateCandidate(candidate.id, { installmentAmount: 25000 }, sagar, 'Sagar', 'bd_recovery');
+  await recordPayment(candidate.id, { amount: 35000 }, admin, 'Admin', 'admin');
+  assert.equal(candidate.paidAmount, 75000);
+  assert.equal(candidate.pendingAmount, 125000);
+  assert.deepEqual(candidate.payments.map(p => [p.amount, p.recorderName, p.recorderRole]), [
+    [25000, 'Sagar', 'bd_recovery'], [35000, 'Admin', 'admin'],
+  ]);
+  assert.ok(candidate.payments.every(p => p.paidAt instanceof Date));
+  await assert.rejects(updateCandidate(candidate.id, { advancePaidAmount: 75000 }, admin, 'Admin', 'admin'), /as installments/);
+  await assert.rejects(recordPayment(candidate.id, { amount: 125001 }, admin, 'Admin', 'admin'), /Paid amount cannot exceed/);
+});

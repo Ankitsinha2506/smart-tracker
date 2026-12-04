@@ -4,6 +4,8 @@ const paymentSchema = new mongoose.Schema({
   amount: { type: Number, required: true, min: 0.01 },
   paidAt: { type: Date, default: Date.now },
   note: { type: String, trim: true, maxlength: 500 },
+  recorderName: String,
+  recorderRole: String,
   recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 });
 const schema = new mongoose.Schema({
@@ -17,11 +19,16 @@ const schema = new mongoose.Schema({
   totalAmount: { type: Number, required: true, min: 0 },
   advancePaidAmount: { type: Number, required: true, min: 0 },
   dueDate: { type: Date, required: true, default: () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)); } },
+  openingRole: String,
+  createdByName: String,
+  deletedAt: Date,
+  remarks: [{ text: String, author: String, authorRole: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, default: Date.now } }],
+  activity: { type: [{ action: String, actorName: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, default: Date.now } }], select: false },
   sourceStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
   payments: { type: [paymentSchema], default: [] },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-}, { timestamps: true });
+}, { timestamps: true, optimisticConcurrency: true });
 schema.index({ sourceStudent: 1 }, { unique: true, sparse: true });
 schema.pre('validate', function validatePaid() {
   if (this.advancePaidAmount > this.totalAmount) this.invalidate('advancePaidAmount', 'Advance paid cannot exceed total amount');
@@ -35,5 +42,5 @@ schema.virtual('status').get(function status() {
   if (this.paidAmount > 0) return 'Partially Paid';
   return 'Pending';
 });
-schema.set('toJSON', { virtuals: true, transform: (_doc, value) => { delete value.__v; return value; } });
+schema.set('toJSON', { virtuals: true, transform: (_doc, value) => { delete value.activity; delete value.__v; return value; } });
 export const RecoveryCandidate = mongoose.model('RecoveryCandidate', schema);

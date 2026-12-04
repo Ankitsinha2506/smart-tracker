@@ -1,3 +1,4 @@
+import { catalogName, recoveryCatalog, recoveryTechnology } from '../utils/recoveryTechnologies.js';
 import { RecoveryCandidate } from '../models/RecoveryCandidate.js';
 import { RecoverySetting } from '../models/RecoverySetting.js';
 import { RecoveryAlertLog } from '../models/RecoveryAlertLog.js';
@@ -21,7 +22,14 @@ function withTotals(doc) {
 }
 export async function listCandidates(query = {}) {
   const createdAtOrder = query.sortOrder === 'oldest' ? 1 : -1;
-  const allCandidates = (await RecoveryCandidate.find().sort({ createdAt: createdAtOrder }).lean()).map(withTotals);
+  const [records, activeTechnologies] = await Promise.all([
+    RecoveryCandidate.find({ deletedAt: null }).sort({ createdAt: createdAtOrder }).populate('payments.recordedBy', 'name').lean(),
+    Technology.find({ isActive: true }).select('name').sort('name').lean(),
+  ]);
+  const catalog = recoveryCatalog(activeTechnologies.map(item => item.name), records.map(item => item.technology));
+  const technologies = [...catalog.values()].filter(name => name.toLowerCase() !== 'other')
+    .sort((a, b) => a.localeCompare(b, 'en-IN')).map(name => ({ name }));
+  const allCandidates = records.map(record => withTotals({ ...record, technology: catalogName(catalog, record.technology) }));
   let items = allCandidates;
   const totals = items.reduce((acc, item) => ({
     total: acc.total + item.totalAmount,
@@ -76,7 +84,7 @@ export async function listCandidates(query = {}) {
       return fullName.includes(search) || (phoneSearch && mobile.includes(phoneSearch));
     });
   }
-  if (query.technology) items = items.filter((item) => item.technology === query.technology);
+  if (query.technology) items = items.filter((item) => item.technology === catalogName(catalog, query.technology));
   if (query.company) {
     const company = String(query.company).trim().toLocaleLowerCase('en-IN');
     items = items.filter((item) => String(item.company || '').toLocaleLowerCase('en-IN').includes(company));
@@ -93,12 +101,12 @@ export async function listCandidates(query = {}) {
       return direction * leftName.localeCompare(rightName, 'en-IN', { sensitivity: 'base' });
     });
   }
-  const page = Math.max(1, Number(query.page) || 1); const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
-  return { items: items.slice((page - 1) * limit, page * limit), total: items.length, page, limit, totals, monthlyTrend, upcomingDue, recentPayments, technologyBreakdown, companyBreakdown, technologies: await Technology.find({ isActive: true }).select('name').sort('name').lean() };
+  const page = Math.max(1, Number(query.page) || 1); const limit = Number(query.limit) === -1 ? -1 : Math.min(100, Math.max(1, Number(query.limit) || 10));
+  return { items: limit === -1 ? items : items.slice((page - 1) * limit, page * limit), total: items.length, page, limit, totals, monthlyTrend, upcomingDue, recentPayments, technologyBreakdown, companyBreakdown, technologies };
 }
-export async function importCandidates(rows, userId) {
+export async function importCandidates(rows, userId, actorName, actorRole) {
   const mobiles = rows.map((row) => String(row.mobile)).filter((mobile) => mobile !== 'NA');
-  const existing = new Set(await RecoveryCandidate.distinct('mobile', { mobile: { $in: mobiles } }));
+  const existing = new Set(await RecoveryCandidate.distinct('mobile', { deletedAt: null, mobile: { $in: mobiles } }));
   const seen = new Set(existing); const accepted = []; const results = [];
   for (const row of rows) {
     const sourceRow = Number(row.sourceRow) || 0;
@@ -106,9 +114,9 @@ export async function importCandidates(rows, userId) {
     if (mobile !== 'NA' && seen.has(mobile)) { results.push({ row: sourceRow, success: false, message: 'Duplicate mobile number; this candidate already exists or appears more than once.' }); continue; }
     const document = new RecoveryCandidate({
       name: row.name, surname: row.surname, mobile, email: row.email,
-      technology: row.technology, selectedDate: row.selectedDate, company: row.company,
+      technology: recoveryTechnology(row.technology), selectedDate: row.selectedDate, company: row.company,
       totalAmount: row.totalAmount, advancePaidAmount: row.advancePaidAmount,
-      dueDate: row.dueDate, createdBy: userId, updatedBy: userId,
+      dueDate: row.dueDate, openingRole: actorRole, createdByName: actorName, createdBy: userId, updatedBy: userId,
     });
     try { await document.validate(); accepted.push({ document, sourceRow }); if (mobile !== 'NA') seen.add(mobile); }
     catch (error) { results.push({ row: sourceRow, success: false, message: error.message }); }
@@ -121,8 +129,8 @@ export async function importCandidates(rows, userId) {
   const imported = ordered.filter((item) => item.success).length;
   return { imported, failed: ordered.length - imported, results: ordered };
 }
-export async function createCandidate(data, userId) { const doc = await RecoveryCandidate.create({ ...data, createdBy: userId, updatedBy: userId }); return populated(doc); }
-export async function transferPlacedStudent(studentId, data, userId) {
+export async function createCandidate(data, userId, actorName, actorRole) { const doc = await RecoveryCandidate.create({ ...data, technology: recoveryTechnology(data.technology), openingRole: actorRole, createdByName: actorName, createdBy: userId, updatedBy: userId }); return populated(doc); }
+export async function transferPlacedStudent(studentId, data, userId, actorName, actorRole) {
   const student = await Student.findOne({ _id: studentId, status: 'placed', deletedAt: null }).populate('technology', 'name');
   if (!student) throw new ApiError(404, 'Placed candidate not found');
   const existing = await RecoveryCandidate.findOne({ sourceStudent: student._id });
@@ -136,14 +144,14 @@ export async function transferPlacedStudent(studentId, data, userId) {
       surname: surnameParts.join(' ') || 'NA',
       mobile: digits.length >= 10 ? digits.slice(-10) : 'NA',
       email: student.personalEmail || '',
-      technology: student.technology?.name || 'NA',
+      technology: recoveryTechnology(student.technology?.name) || 'NA',
       selectedDate: student.placedAt || student.updatedAt || student.createdAt,
       company: data.company,
       totalAmount: data.totalAmount,
       advancePaidAmount: data.advancePaidAmount,
       dueDate: data.dueDate,
       sourceStudent: student._id,
-      createdBy: userId,
+      openingRole: actorRole, createdByName: actorName, createdBy: userId,
       updatedBy: userId,
     });
     return populated(doc);
@@ -152,9 +160,63 @@ export async function transferPlacedStudent(studentId, data, userId) {
     throw error;
   }
 }
-export async function updateCandidate(id, data, userId) { const doc = await RecoveryCandidate.findById(id); if (!doc) return null; Object.assign(doc, data, { updatedBy: userId }); await doc.save(); return populated(doc); }
-export async function deleteCandidate(id) { return RecoveryCandidate.findByIdAndDelete(id); }
-export async function recordPayment(id, data, userId) { const doc = await RecoveryCandidate.findById(id); if (!doc) return null; doc.payments.push({ ...data, recordedBy: userId }); doc.updatedBy = userId; await doc.save(); return populated(doc); }
+function appendPayment(doc, payment, userId, actorName, actorRole) {
+  doc.payments.push({ ...payment, recordedBy: userId, recorderName: actorName, recorderRole: actorRole });
+  doc.activity.push({ actor: userId, actorName, action: 'Recorded payment' });
+}
+async function saveRecoveryChange(doc, userId) {
+  doc.updatedBy = userId;
+  doc.$where = { deletedAt: null };
+  try {
+    await doc.save();
+  } catch (error) {
+    if (error.name === 'VersionError') throw new ApiError(409, 'Candidate changed. Reopen the candidate to check the balance and try again.');
+    throw error;
+  }
+  return populated(doc);
+}
+export async function updateCandidate(id, data, userId, actorName, actorRole) {
+  const doc = await RecoveryCandidate.findOne({ _id: id, deletedAt: null }).select('+activity');
+  if (!doc) return null;
+  const { installmentAmount, advancePaidAmount, ...fields } = data;
+  if (advancePaidAmount !== undefined && advancePaidAmount !== doc.advancePaidAmount) {
+    throw new ApiError(422, 'Enter additional payments as installments.');
+  }
+  if (fields.technology) fields.technology = recoveryTechnology(fields.technology);
+  Object.assign(doc, fields);
+  if (doc.isModified()) doc.activity.push({ actor: userId, actorName, action: 'Updated' });
+  if (installmentAmount) appendPayment(doc, { amount: installmentAmount }, userId, actorName, actorRole);
+  return saveRecoveryChange(doc, userId);
+}
+export async function deleteCandidate(id, actor, actorName) {
+  return RecoveryCandidate.findOneAndUpdate({ _id: id, deletedAt: null }, {
+    $set: { deletedAt: new Date() }, $unset: { sourceStudent: 1 },
+    $push: { activity: { action: 'Deleted', actor, actorName, at: new Date() } },
+  });
+}
+export async function addRemark(id, text, user) {
+  const doc = await RecoveryCandidate.findOneAndUpdate({ _id: id, deletedAt: null }, {
+    $push: { remarks: { text, actor: user._id, author: user.name, authorRole: user.role, at: new Date() } },
+  }, { new: true }).select('remarks').lean();
+  if (!doc) throw new ApiError(404, 'Candidate not found');
+  return doc.remarks;
+}
+export async function listActivity() {
+  const candidates = await RecoveryCandidate.find().select('name surname createdBy createdByName createdAt remarks activity')
+    .populate('createdBy activity.actor', 'name').lean();
+  return candidates.flatMap(candidate => [
+    { action: 'Added', actor: candidate.createdByName || candidate.createdBy?.name, at: candidate.createdAt },
+    ...(candidate.activity || []).map(event => ({ action: event.action, actor: event.actorName || event.actor?.name, at: event.at })),
+    ...(candidate.remarks || []).map(remark => ({ action: 'Followed up', actor: remark.author, at: remark.at, text: remark.text })),
+  ].map(event => ({ ...event, candidateId: candidate._id, candidate: [candidate.name, candidate.surname].join(' ') })))
+    .sort((a, b) => b.at - a.at);
+}
+export async function recordPayment(id, data, userId, actorName, actorRole) {
+  const doc = await RecoveryCandidate.findOne({ _id: id, deletedAt: null }).select('+activity');
+  if (!doc) return null;
+  appendPayment(doc, data, userId, actorName, actorRole);
+  return saveRecoveryChange(doc, userId);
+}
 export async function getSettings() { return RecoverySetting.findOneAndUpdate({ key: 'bd-recovery' }, { $setOnInsert: { key: 'bd-recovery' } }, { new: true, upsert: true }); }
 export async function updateSettings(data) { return RecoverySetting.findOneAndUpdate({ key: 'bd-recovery' }, { $set: data }, { new: true, upsert: true, runValidators: true }); }
 async function providerRequest(to, body, channel, templateSid = '', templateVariables = '') {
@@ -194,7 +256,7 @@ export async function sendAlerts({ type = 'all', channel = 'email', candidateId,
     settings.paymentMobile && `UPI-linked mobile number: ${settings.paymentMobile}`,
     settings.paymentUpi && `UPI ID: ${settings.paymentUpi}`,
   ].filter(Boolean).join('\n') || 'Please contact our team for payment details.';
-  const raw = candidateId ? await RecoveryCandidate.find({ _id: candidateId }).lean() : await RecoveryCandidate.find().lean();
+  const raw = candidateId ? await RecoveryCandidate.find({ _id: candidateId, deletedAt: null }).lean() : await RecoveryCandidate.find({ deletedAt: null }).lean();
   const candidates = raw.map(withTotals); const logs = [];
   if (type === 'all' || type === 'students') for (const candidate of candidates.filter((item) => item.pendingAmount > 0)) {
     const email = recoveryStudentEmail({ name: `${candidate.name} ${candidate.surname}`, total: candidate.totalAmount, paid: candidate.paidAmount, pending: candidate.pendingAmount, paymentDetails });
