@@ -45,7 +45,7 @@ export async function exportDashboardExcel({
   sheet1.column('D').width(22);
 
   // Title Banner
-  sheet1.cell('A1').value('SmartApply — Placement Analytics & Daily Application Report');
+  sheet1.cell('A1').value('SmartTracker — Placement Analytics & Daily Application Report');
   sheet1.range('A1:D1').merged(true).style({
     bold: true,
     fontSize: 14,
@@ -300,13 +300,13 @@ export async function exportDashboardExcel({
     });
   }
 
-  const filename = `SmartApply_Dashboard_Report_${range.from || 'start'}_to_${range.to || 'now'}.xlsx`;
+  const filename = `SmartTracker_Dashboard_Report_${range.from || 'start'}_to_${range.to || 'now'}.xlsx`;
   await triggerDownload(workbook, filename);
 }
 
 export async function exportStudentsExcel(
   students = [],
-  filename = 'SmartApply_Candidates_List.xlsx',
+  filename = 'SmartTracker_Candidates_List.xlsx',
 ) {
   const XlsxPopulate = await loadXlsx();
   const workbook = await XlsxPopulate.fromBlankAsync();
@@ -384,7 +384,7 @@ export async function exportStudentsExcel(
 
 export async function exportHistoryExcel(
   historyItems = [],
-  filename = 'SmartApply_History_Ledger.xlsx',
+  filename = 'SmartTracker_History_Ledger.xlsx',
 ) {
   const XlsxPopulate = await loadXlsx();
   const workbook = await XlsxPopulate.fromBlankAsync();
@@ -455,7 +455,7 @@ export async function exportDateWiseMatrixExcel({
   totals = {},
   selectedStaff = null,
   includeAssignedTo = true,
-  filename = 'SmartApply_DateWise_Tracking_Matrix.xlsx',
+  filename = 'SmartTracker_DateWise_Tracking_Matrix.xlsx',
 }) {
   const XlsxPopulate = await loadXlsx();
   const workbook = await XlsxPopulate.fromBlankAsync();
@@ -478,7 +478,7 @@ export async function exportDateWiseMatrixExcel({
   const totalCols = allHeaders.length;
   const lastColLetter = getColLetter(totalCols);
 
-  sheet.cell('A1').value('SmartApply — Date-wise Daily Application Tracking Matrix');
+  sheet.cell('A1').value('SmartTracker — Date-wise Daily Application Tracking Matrix');
   sheet.range(`A1:${lastColLetter}1`).merged(true).style({
     bold: true,
     fontSize: 14,
@@ -698,7 +698,7 @@ export async function exportBDRecoveryExcel({
   const totalPending = items.reduce((s, r) => s + Number(r.pendingAmount || 0), 0);
   const overdueCount = items.filter((r) => r.status === 'Overdue').length;
 
-  sheet.cell('A1').value('SmartApply — BD Recovery Candidate Payments Report');
+  sheet.cell('A1').value('SmartTracker — BD Recovery Candidate Payments Report');
   sheet.range('A1:N1').merged(true).style({
     bold: true,
     fontSize: 14,
@@ -856,7 +856,7 @@ export async function exportBDAlertLogsExcel({ logs = [] } = {}) {
   const sheet = workbook.sheet(0).name('Alert Delivery History');
   [24, 30, 18, 12, 12, 50, 32].forEach((w, i) => sheet.column(getColLetter(i + 1)).width(w));
 
-  sheet.cell('A1').value('SmartApply — BD Recovery Alert Delivery History');
+  sheet.cell('A1').value('SmartTracker — BD Recovery Alert Delivery History');
   sheet.range('A1:G1').merged(true).style({
     bold: true,
     fontSize: 14,

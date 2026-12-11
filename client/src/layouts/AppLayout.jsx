@@ -123,7 +123,7 @@ export function AppLayout() {
       : location.pathname === '/placed-students'
         ? 'Placed Candidates'
       : items.find(([to]) => location.pathname.startsWith(to))?.[1] ||
-        (location.pathname === '/settings' ? 'Security' : 'SmartApply');
+        (location.pathname === '/settings' ? 'Security' : 'SmartTracker');
   const drawer = (
     <Box
       sx={{
@@ -155,7 +155,7 @@ export function AppLayout() {
                 letterSpacing: '-.02em',
               }}
             >
-              SmartApply
+              SmartTracker
             </Typography>
             <Typography
               variant="caption"
@@ -192,11 +192,11 @@ export function AppLayout() {
       >
         {items.map(([to, label, icon]) => (
           <Box key={to}>
+          <Tooltip title={compactSidebar ? label : ''} placement="right" arrow disableInteractive enterDelay={150}>
           <ListItemButton
             aria-label={label}
             component={NavLink}
             to={to}
-            title={compactSidebar ? label : undefined}
             selected={location.pathname.startsWith(to)}
             onClick={() => setDrawerOpen(false)}
             sx={{
@@ -255,6 +255,7 @@ export function AppLayout() {
             <ListItemIcon>{icon}</ListItemIcon>
             <ListItemText className="sidebar-copy" primary={label} />
           </ListItemButton>
+          </Tooltip>
           {(user.role === 'admin' || user.role === 'bd_recovery') && to === '/bd-recovery' && location.pathname.startsWith('/bd-recovery') && !compactSidebar && (
             <List dense disablePadding sx={{ pl: 3, pb: 0.5 }}>
               {[

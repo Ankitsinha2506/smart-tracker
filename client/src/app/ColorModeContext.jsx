@@ -9,7 +9,10 @@ export function ColorModeProvider({ children }) {
   useEffect(() => {
     document.body.setAttribute('data-theme', mode);
     const favicon = document.getElementById('app-favicon');
-    if (favicon) favicon.href = `/brand/favicon-${mode}.svg`;
+    if (favicon) {
+      favicon.type = 'image/jpeg';
+      favicon.href = '/brand/smarttracker-logo.jpg';
+    }
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#080b20' : '#f5f3ff');
   }, [mode]);
 

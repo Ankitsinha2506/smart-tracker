@@ -524,7 +524,7 @@ export function AnalyticsPage() {
     ],
     [
       'Import candidates',
-      'Bring your Excel data into SmartApply',
+      'Bring your Excel data into SmartTracker',
       '/students?action=import',
       <UploadFileRounded key="import" />,
     ],
@@ -1508,7 +1508,7 @@ export function AnalyticsPage() {
         </Panel>
       </Box>
       <Typography className="ats-footer" variant="caption" color="text.secondary">
-        SmartApply · Candidate and application intelligence · Times shown in IST
+        SmartTracker · Candidate and application intelligence · Times shown in IST
       </Typography>
       <ActivityInbox
         key={user._id}

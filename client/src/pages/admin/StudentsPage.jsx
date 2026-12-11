@@ -551,7 +551,7 @@ export function StudentsPage() {
       const response = await apiClient.get('/students', { params });
       await exportStudentsExcel(
         response.data.data || students,
-        `SmartApply_Candidates_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        `SmartTracker_Candidates_${new Date().toISOString().slice(0, 10)}.xlsx`,
       );
       enqueueSnackbar('Candidate list exported successfully', { variant: 'success' });
     } catch (requestError) {
@@ -581,7 +581,7 @@ export function StudentsPage() {
         totals: matrixData.totals,
         selectedStaff: selectedStaffObj,
         includeAssignedTo: user.role === 'admin',
-        filename: `SmartApply_Daily_Tracking_Matrix_${matrixData.dateRange.from?.slice(0, 10) || 'start'}_to_${matrixData.dateRange.to?.slice(0, 10) || 'now'}.xlsx`,
+        filename: `SmartTracker_Daily_Tracking_Matrix_${matrixData.dateRange.from?.slice(0, 10) || 'start'}_to_${matrixData.dateRange.to?.slice(0, 10) || 'now'}.xlsx`,
       });
       enqueueSnackbar('Date-wise Matrix Excel downloaded successfully', { variant: 'success' });
     } catch (requestError) {

@@ -91,7 +91,7 @@ export function HistoryPage() {
       setExporting(true);
       await exportHistoryExcel(
         items,
-        `SmartApply_History_${query.from || 'start'}_to_${query.to || 'now'}.xlsx`,
+        `SmartTracker_History_${query.from || 'start'}_to_${query.to || 'now'}.xlsx`,
       );
     } finally {
       setExporting(false);

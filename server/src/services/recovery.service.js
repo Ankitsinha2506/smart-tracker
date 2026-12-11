@@ -416,7 +416,7 @@ export async function exportRecoveryPdf(query = {}, section = 'candidates') {
       doc.on('error', reject);
 
       doc.rect(32, 28, doc.page.width - 64, 46).fill('#4F46E5');
-      doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text('SmartApply — BD Recovery Alert Delivery History', 44, 38);
+      doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text('SmartTracker — BD Recovery Alert Delivery History', 44, 38);
       doc.fontSize(9).font('Helvetica').text(`Generated: ${istStamp} IST   |   Total Logs: ${logs.length}   |   Sent: ${sentCount}   |   Failed: ${failedCount}`, 44, 57);
 
       let y = 90;
@@ -473,7 +473,7 @@ export async function exportRecoveryPdf(query = {}, section = 'candidates') {
     doc.on('error', reject);
 
     doc.rect(32, 28, doc.page.width - 64, 48).fill('#4F46E5');
-    doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text('SmartApply — BD Recovery Candidate Payments Report', 44, 38);
+    doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text('SmartTracker — BD Recovery Candidate Payments Report', 44, 38);
     doc.fontSize(9).font('Helvetica').text(`Generated: ${istStamp} IST   |   Candidates: ${rows.length}   |   Receivable: ${moneyFmt(filteredTotal)}   |   Collected: ${moneyFmt(filteredPaid)}   |   Pending: ${moneyFmt(filteredPending)}   |   Overdue: ${filteredOverdue}`, 44, 58);
 
     let y = 92;

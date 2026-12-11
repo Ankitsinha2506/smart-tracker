@@ -19,7 +19,7 @@ export class AppErrorBoundary extends Component {
         <Paper sx={{ p: 4 }}>
           <Stack gap={2} alignItems="flex-start">
             <Typography component="h1" variant="h4">
-              SmartApply encountered a problem
+              SmartTracker encountered a problem
             </Typography>
             <Typography color="text.secondary">
               Reload the application to recover. Your saved data has not been changed.

@@ -32,7 +32,7 @@ export function AuthLayout() {
         <Box sx={{ width: '100%', maxWidth: 500, mx: 'auto', position: 'relative', zIndex: 1, py: { xs: 0, md: 6 } }}>
           <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
             <BrandLogo size={40} mode="dark" />
-            <Typography sx={{ fontWeight: 750, fontSize: 21 }}>SmartApply</Typography>
+            <Typography sx={{ fontWeight: 750, fontSize: 21 }}>SmartTracker</Typography>
           </Stack>
           <Typography component="h2" sx={{ mt: { xs: 3, md: 9 }, fontSize: { xs: 30, sm: 38, lg: 48 }, fontWeight: 750, lineHeight: 1.15, letterSpacing: '-.04em' }}>
             Small steps.<br /><Box component="span" sx={{ color: '#b9a2ff' }}>Bigger opportunities.</Box>
@@ -65,7 +65,7 @@ export function AuthLayout() {
           </Tooltip>
           <Stack direction="row" sx={{ display: { xs: 'flex', lg: 'none' }, alignItems: 'center', gap: 1, mb: 3 }}>
             <BrandLogo size={32} mode={mode} />
-            <Typography sx={{ fontWeight: 750, fontSize: 20 }}>SmartApply</Typography>
+            <Typography sx={{ fontWeight: 750, fontSize: 20 }}>SmartTracker</Typography>
           </Stack>
           <Outlet />
         </Box>

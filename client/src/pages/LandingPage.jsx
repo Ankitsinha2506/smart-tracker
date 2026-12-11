@@ -9,7 +9,7 @@ export function LandingPage() {
       <Stack direction="row" alignItems="center" justifyContent="space-between" py={3}>
         <Stack direction="row" alignItems="center" gap={1}>
           <Insights color="primary" />
-          <Typography variant="h6">SmartApply</Typography>
+          <Typography variant="h6">SmartTracker</Typography>
         </Stack>
         <IconButton aria-label="toggle color mode" onClick={toggleMode}>
           {mode === 'light' ? <Brightness4 /> : <Brightness7 />}
@@ -25,7 +25,7 @@ export function LandingPage() {
           Placement activity, made measurable.
         </Typography>
         <Typography color="text.secondary" sx={{ mt: 2, maxWidth: 650, fontSize: '1.1rem' }}>
-          SmartApply gives institutes and students a dependable view of Naukri application progress.
+          SmartTracker gives institutes and students a dependable view of Naukri application progress and BD recovery.
         </Typography>
         <Box mt={4}>
           <Button variant="contained" size="large" disabled>
