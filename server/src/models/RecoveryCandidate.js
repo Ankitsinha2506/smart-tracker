@@ -21,6 +21,8 @@ const schema = new mongoose.Schema({
   dueDate: { type: Date, required: true, default: () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)); } },
   openingRole: String,
   createdByName: String,
+  dueDateAlertEnabled: { type: Boolean, default: false },
+  lastDueDateAlertDate: { type: String, default: '' },
   deletedAt: Date,
   remarks: [{ text: String, author: String, authorRole: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, default: Date.now } }],
   activity: { type: [{ action: String, actorName: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, default: Date.now } }], select: false },

@@ -173,3 +173,122 @@ test('candidate edits and standalone installments share totals and preserve each
   await assert.rejects(updateCandidate(candidate.id, { advancePaidAmount: 75000 }, admin, 'Admin', 'admin'), /as installments/);
   await assert.rejects(recordPayment(candidate.id, { amount: 125001 }, admin, 'Admin', 'admin'), /Paid amount cannot exceed/);
 });
+
+test('individual installments and opening payment can be updated or deleted with total validation', async t => {
+  const { RecoveryCandidate } = await import('../src/models/RecoveryCandidate.js');
+  const { updatePayment, deletePayment } = await import('../src/services/recovery.service.js');
+  const admin = '507f1f77bcf86cd799439011';
+  const candidate = new RecoveryCandidate({
+    name: 'Example', surname: 'Candidate', mobile: '9999999999', technology: 'Java',
+    company: 'Example', selectedDate: new Date(), totalAmount: 200000,
+    advancePaidAmount: 40000, openingRole: 'admin', createdByName: 'Admin', createdBy: admin,
+    payments: [
+      { amount: 25000, note: '2nd installment', recordedBy: admin, recorderName: 'Admin', recorderRole: 'admin' },
+      { amount: 30000, note: '3rd installment', recordedBy: admin, recorderName: 'Admin', recorderRole: 'admin' },
+    ],
+  });
+  t.mock.method(RecoveryCandidate, 'findOne', () => ({ select: async () => candidate }));
+  t.mock.method(candidate, 'save', () => candidate.validate());
+
+  const secondId = candidate.payments[0]._id.toString();
+  await updatePayment(candidate.id, secondId, { amount: 50000, note: 'Updated 2nd' }, admin, 'Admin', 'admin');
+  assert.equal(candidate.payments[0].amount, 50000);
+  assert.equal(candidate.payments[0].note, 'Updated 2nd');
+  assert.equal(candidate.paidAmount, 120000);
+
+  await updatePayment(candidate.id, 'opening', { amount: 45000 }, admin, 'Admin', 'admin');
+  assert.equal(candidate.advancePaidAmount, 45000);
+  assert.equal(candidate.paidAmount, 125000);
+
+  await assert.rejects(
+    updatePayment(candidate.id, secondId, { amount: 150000 }, admin, 'Admin', 'admin'),
+    /Paid amount cannot exceed/,
+  );
+  // Restore valid amount after failed validation mutated in-memory subdoc
+  candidate.payments[0].amount = 50000;
+
+  await deletePayment(candidate.id, candidate.payments[1]._id.toString(), admin, 'Admin');
+  assert.equal(candidate.payments.length, 1);
+  assert.equal(candidate.paidAmount, 95000);
+});
+
+test('owner email renders full installment and due-date table without summary cards', async () => {
+  const { recoveryOwnerEmail } = await import('../src/utils/emailTemplates.js');
+  const mail = recoveryOwnerEmail({
+    total: 200000,
+    paid: 65000,
+    pending: 135000,
+    logoUrl: 'https://example.com/logo.png',
+    candidates: [
+      {
+        name: 'Rakesh Rajote',
+        mobile: '8668495652',
+        company: 'Accenture',
+        totalAmount: 200000,
+        paidAmount: 65000,
+        pendingAmount: 135000,
+        dueDate: new Date('2027-01-03T00:00:00.000Z'),
+        status: 'Partially Paid',
+        installments: [
+          { label: '1st (Opening)', amount: 40000, date: new Date('2026-10-16T05:00:00.000Z') },
+          { label: 'Inst #2', amount: 25000, date: new Date('2026-12-11T10:13:00.000Z') },
+        ],
+        lastPaymentAmount: 25000,
+        lastPaymentDate: new Date('2026-12-11T10:13:00.000Z'),
+      },
+    ],
+  });
+  assert.match(mail.html, /Rakesh Rajote/);
+  assert.match(mail.html, /Inst #2/);
+  assert.match(mail.html, /LAST PAYMENT/);
+  assert.match(mail.html, /DUE DATE/);
+  assert.doesNotMatch(mail.html, /TOTAL RECEIVABLE<\/div>/);
+});
+
+test('due-date auto-alert sends only once on the candidate due date when enabled', async t => {
+  const { RecoveryCandidate } = await import('../src/models/RecoveryCandidate.js');
+  const { RecoverySetting } = await import('../src/models/RecoverySetting.js');
+  const { RecoveryAlertLog } = await import('../src/models/RecoveryAlertLog.js');
+  const { runDueDateAlerts } = await import('../src/services/recovery.service.js');
+
+  t.mock.method(RecoverySetting, 'findOneAndUpdate', async () => ({
+    key: 'bd-recovery',
+    reminderTime: '09:00',
+    paymentMobile: '9999999999',
+    paymentUpi: 'test@upi',
+  }));
+  const doc = {
+    _id: '507f1f77bcf86cd799439055',
+    name: 'Rakesh',
+    surname: 'Rajote',
+    email: 'rakesh@example.com',
+    totalAmount: 200000,
+    advancePaidAmount: 65000,
+    payments: [],
+    dueDate: new Date('2027-01-03T00:00:00.000Z'),
+    dueDateAlertEnabled: true,
+    lastDueDateAlertDate: '',
+  };
+  t.mock.method(RecoveryCandidate, 'find', () => ({ lean: async () => [doc] }));
+  let claimed = false;
+  t.mock.method(RecoveryCandidate, 'findOneAndUpdate', async () => {
+    if (claimed) return null;
+    claimed = true;
+    return doc;
+  });
+  const logged = [];
+  t.mock.method(RecoveryAlertLog, 'create', async (payload) => {
+    logged.push(payload);
+    return payload;
+  });
+  // Before 09:00 IST -> should not send
+  const earlyLogs = await runDueDateAlerts(new Date('2027-01-03T03:00:00.000Z')); // 08:30 IST
+  assert.equal(earlyLogs.length, 0);
+  // At 09:30 IST -> sends once (will log Failed in test env without SMTP, but attempts delivery once)
+  const sentLogs = await runDueDateAlerts(new Date('2027-01-03T04:00:00.000Z')); // 09:30 IST
+  assert.equal(sentLogs.length, 1);
+  assert.equal(logged[0].recipient, 'rakesh@example.com');
+  // Second run same day -> already claimed, skips
+  const secondRun = await runDueDateAlerts(new Date('2027-01-03T05:00:00.000Z'));
+  assert.equal(secondRun.length, 0);
+});

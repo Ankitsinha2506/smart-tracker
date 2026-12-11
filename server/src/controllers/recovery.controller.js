@@ -11,9 +11,23 @@ export const transferPlacedStudent = asyncHandler(async (req, res) => sendSucces
 export const update = asyncHandler(async (req, res) => { const item = await service.updateCandidate(req.params.id, req.body, req.user._id, req.user.name, req.user.role); if (!item) throw new ApiError(404, 'Candidate not found'); return sendSuccess(res, { data: item }); });
 export const remove = asyncHandler(async (req, res) => { const removed = await service.deleteCandidate(req.params.id, req.user._id, req.user.name); if (!removed) throw new ApiError(404, 'Candidate not found'); return sendSuccess(res, { message: 'Recovery candidate deleted' }); });
 export const payment = asyncHandler(async (req, res) => { const item = await service.recordPayment(req.params.id, req.body, req.user._id, req.user.name, req.user.role); if (!item) throw new ApiError(404, 'Candidate not found'); return sendSuccess(res, { data: item }); });
+export const updatePayment = asyncHandler(async (req, res) => { const item = await service.updatePayment(req.params.id, req.params.paymentId, req.body, req.user._id, req.user.name, req.user.role); if (!item) throw new ApiError(404, 'Candidate not found'); return sendSuccess(res, { message: 'Installment updated', data: item }); });
+export const removePayment = asyncHandler(async (req, res) => { const item = await service.deletePayment(req.params.id, req.params.paymentId, req.user._id, req.user.name); if (!item) throw new ApiError(404, 'Candidate not found'); return sendSuccess(res, { message: 'Installment deleted', data: item }); });
 export const paymentQr = asyncHandler(async (_req, res) => { const setting = await service.getSettings(); if (!setting.qrCode?.startsWith('data:image/')) throw new ApiError(404, 'Payment QR code is not configured'); const match = setting.qrCode.match(/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/); if (!match) throw new ApiError(404, 'Payment QR code is unavailable'); res.set('Cache-Control', 'public, max-age=300'); res.type(match[1]); return res.send(Buffer.from(match[2], 'base64')); });
 export const settings = asyncHandler(async (_req, res) => sendSuccess(res, { data: await service.getSettings() }));
 export const updateSettings = asyncHandler(async (req, res) => sendSuccess(res, { data: await service.updateSettings(req.body) }));
 export const alerts = asyncHandler(async (req, res) => sendSuccess(res, { message: 'Alert run complete', data: await service.sendAlerts({ type: req.body.type, channel: req.body.channel, candidateId: req.body.candidateId, recipients: req.body.recipients }) }));
 export const logs = asyncHandler(async (_req, res) => sendSuccess(res, { data: await service.listLogs() }));
+export const exportPdf = asyncHandler(async (req, res) => {
+  const section = req.query.section === 'alerts' ? 'alerts' : 'candidates';
+  const buffer = await service.exportRecoveryPdf(req.query, section);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="bd-recovery-${section}-${new Date().toISOString().slice(0, 10)}.pdf"`);
+  return res.send(buffer);
+});
 export const retry = asyncHandler(async (req, res) => { const log = await service.retryAlert(req.params.id); if (!log) throw new ApiError(404, 'Alert log not found'); return sendSuccess(res, { data: log }); });
+export const toggleDueAlert = asyncHandler(async (req, res) => {
+  const item = await service.toggleDueDateAlert(req.params.id, req.body.enabled, req.user._id, req.user.name);
+  if (!item) throw new ApiError(404, 'Candidate not found');
+  return sendSuccess(res, { message: item.dueDateAlertEnabled ? 'Due-date auto-alert enabled' : 'Due-date auto-alert disabled', data: item });
+});

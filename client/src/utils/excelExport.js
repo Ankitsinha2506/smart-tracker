@@ -681,3 +681,211 @@ export async function exportDateWiseMatrixExcel({
 
   await triggerDownload(workbook, filename);
 }
+
+export async function exportBDRecoveryExcel({
+  items = [],
+  filterSummary = 'All candidates',
+} = {}) {
+  const XlsxPopulate = await loadXlsx();
+  const workbook = await XlsxPopulate.fromBlankAsync();
+
+  const sheet = workbook.sheet(0).name('Candidate Payments');
+  const widths = [6, 26, 15, 28, 18, 24, 15, 15, 16, 16, 16, 16, 14, 22];
+  widths.forEach((w, i) => sheet.column(getColLetter(i + 1)).width(w));
+
+  const totalReceivable = items.reduce((s, r) => s + Number(r.totalAmount || 0), 0);
+  const totalPaid = items.reduce((s, r) => s + Number(r.paidAmount || 0), 0);
+  const totalPending = items.reduce((s, r) => s + Number(r.pendingAmount || 0), 0);
+  const overdueCount = items.filter((r) => r.status === 'Overdue').length;
+
+  sheet.cell('A1').value('SmartApply — BD Recovery Candidate Payments Report');
+  sheet.range('A1:N1').merged(true).style({
+    bold: true,
+    fontSize: 14,
+    fontColor: 'FFFFFF',
+    fill: '4F46E5',
+    horizontalAlignment: 'center',
+    verticalAlignment: 'center',
+  });
+  sheet.row(1).height(32);
+
+  sheet
+    .cell('A2')
+    .value(
+      `Filter: ${filterSummary}  |  Candidates: ${items.length}  |  Receivable: ₹${totalReceivable.toLocaleString('en-IN')}  |  Collected: ₹${totalPaid.toLocaleString('en-IN')}  |  Pending: ₹${totalPending.toLocaleString('en-IN')}  |  Overdue: ${overdueCount}  |  Exported: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`,
+    );
+  sheet.range('A2:N2').merged(true).style({
+    italic: true,
+    fontSize: 10,
+    fontColor: '334155',
+    fill: 'EEF2FF',
+    horizontalAlignment: 'center',
+    verticalAlignment: 'center',
+  });
+  sheet.row(2).height(22);
+
+  const headers = [
+    '#',
+    'Candidate Name',
+    'Mobile',
+    'Email',
+    'Technology',
+    'Company',
+    'Selected Date',
+    'Due Date',
+    'Total Fee (₹)',
+    'Paid (₹)',
+    'Pending (₹)',
+    'Status',
+    'Installments',
+    'Added By',
+  ];
+  headers.forEach((h, i) => sheet.cell(`${getColLetter(i + 1)}4`).value(h));
+  sheet.range('A4:N4').style({
+    bold: true,
+    fill: '312E81',
+    fontColor: 'FFFFFF',
+    horizontalAlignment: 'center',
+    verticalAlignment: 'center',
+  });
+  sheet.row(4).height(26);
+
+  const fmtDate = (v) =>
+    v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+
+  items.forEach((item, index) => {
+    const r = index + 5;
+    const installmentCount = (item.advancePaidAmount > 0 ? 1 : 0) + (item.payments?.length || 0);
+    const values = [
+      index + 1,
+      safeSpreadsheetValue(`${item.name || ''} ${item.surname || ''}`.trim()),
+      safeSpreadsheetValue(item.mobile || ''),
+      safeSpreadsheetValue(item.email || ''),
+      safeSpreadsheetValue(item.technology || ''),
+      safeSpreadsheetValue(item.company || ''),
+      fmtDate(item.selectedDate),
+      fmtDate(item.dueDate),
+      Number(item.totalAmount || 0),
+      Number(item.paidAmount || 0),
+      Number(item.pendingAmount || 0),
+      safeSpreadsheetValue(item.status || ''),
+      installmentCount,
+      safeSpreadsheetValue(item.createdByName || ''),
+    ];
+    values.forEach((val, cIdx) => {
+      const cell = sheet.cell(`${getColLetter(cIdx + 1)}${r}`).value(val);
+      if (index % 2 === 1) cell.style({ fill: 'F8FAFC' });
+      if (cIdx >= 8 && cIdx <= 10) cell.style({ numberFormat: '#,##0', horizontalAlignment: 'right' });
+    });
+    sheet.cell(`K${r}`).style({
+      bold: Number(item.pendingAmount || 0) > 0,
+      fontColor: Number(item.pendingAmount || 0) > 0 ? 'DC2626' : '0F172A',
+    });
+    sheet.cell(`L${r}`).style({
+      bold: true,
+      fontColor:
+        item.status === 'Overdue'
+          ? 'DC2626'
+          : item.status === 'Paid'
+            ? '047857'
+            : 'B45309',
+    });
+    sheet.row(r).height(20);
+  });
+
+  const totalsRow = items.length + 5;
+  sheet.cell(`B${totalsRow}`).value('TOTALS').style({ bold: true });
+  sheet.cell(`I${totalsRow}`).value(totalReceivable).style({ bold: true, numberFormat: '#,##0', horizontalAlignment: 'right' });
+  sheet.cell(`J${totalsRow}`).value(totalPaid).style({ bold: true, numberFormat: '#,##0', horizontalAlignment: 'right', fontColor: '047857' });
+  sheet.cell(`K${totalsRow}`).value(totalPending).style({ bold: true, numberFormat: '#,##0', horizontalAlignment: 'right', fontColor: 'DC2626' });
+  sheet.range(`A${totalsRow}:N${totalsRow}`).style({ fill: 'E2E8F0', bold: true });
+  sheet.row(totalsRow).height(24);
+
+  // Sheet 2: Installment History
+  const sheet2 = workbook.addSheet('Installment History');
+  [26, 15, 22, 16, 16, 24, 24, 34].forEach((w, i) => sheet2.column(getColLetter(i + 1)).width(w));
+  sheet2.cell('A1').value('BD Recovery — Detailed Installment History');
+  sheet2.range('A1:H1').merged(true).style({
+    bold: true,
+    fontSize: 13,
+    fontColor: 'FFFFFF',
+    fill: '4F46E5',
+    horizontalAlignment: 'center',
+    verticalAlignment: 'center',
+  });
+  sheet2.row(1).height(28);
+
+  const h2 = ['Candidate Name', 'Mobile', 'Company', 'Payment Type', 'Amount (₹)', 'Date (IST)', 'Recorded By', 'Note'];
+  h2.forEach((h, i) => sheet2.cell(`${getColLetter(i + 1)}3`).value(h));
+  sheet2.range('A3:H3').style({ bold: true, fill: '312E81', fontColor: 'FFFFFF' });
+  sheet2.row(3).height(24);
+
+  let row2 = 4;
+  items.forEach((item) => {
+    const candidateName = `${item.name || ''} ${item.surname || ''}`.trim();
+    if (item.advancePaidAmount > 0) {
+      sheet2.cell(`A${row2}`).value(safeSpreadsheetValue(candidateName));
+      sheet2.cell(`B${row2}`).value(safeSpreadsheetValue(item.mobile || ''));
+      sheet2.cell(`C${row2}`).value(safeSpreadsheetValue(item.company || ''));
+      sheet2.cell(`D${row2}`).value('Opening Payment');
+      sheet2.cell(`E${row2}`).value(Number(item.advancePaidAmount || 0)).style({ numberFormat: '#,##0', horizontalAlignment: 'right' });
+      sheet2.cell(`F${row2}`).value(item.createdAt ? new Date(item.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-');
+      sheet2.cell(`G${row2}`).value(safeSpreadsheetValue(item.createdByName || 'Historical balance'));
+      sheet2.cell(`H${row2}`).value('Opening payment');
+      row2 += 1;
+    }
+    (item.payments || []).forEach((p, idx) => {
+      sheet2.cell(`A${row2}`).value(safeSpreadsheetValue(candidateName));
+      sheet2.cell(`B${row2}`).value(safeSpreadsheetValue(item.mobile || ''));
+      sheet2.cell(`C${row2}`).value(safeSpreadsheetValue(item.company || ''));
+      sheet2.cell(`D${row2}`).value(`Installment #${idx + (item.advancePaidAmount > 0 ? 2 : 1)}`);
+      sheet2.cell(`E${row2}`).value(Number(p.amount || 0)).style({ numberFormat: '#,##0', horizontalAlignment: 'right' });
+      sheet2.cell(`F${row2}`).value(p.paidAt ? new Date(p.paidAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-');
+      sheet2.cell(`G${row2}`).value(safeSpreadsheetValue(p.recorderName || 'System'));
+      sheet2.cell(`H${row2}`).value(safeSpreadsheetValue(p.note || ''));
+      row2 += 1;
+    });
+  });
+
+  await triggerDownload(workbook, `bd-recovery-payments-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+export async function exportBDAlertLogsExcel({ logs = [] } = {}) {
+  const XlsxPopulate = await loadXlsx();
+  const workbook = await XlsxPopulate.fromBlankAsync();
+  const sheet = workbook.sheet(0).name('Alert Delivery History');
+  [24, 30, 18, 12, 12, 50, 32].forEach((w, i) => sheet.column(getColLetter(i + 1)).width(w));
+
+  sheet.cell('A1').value('SmartApply — BD Recovery Alert Delivery History');
+  sheet.range('A1:G1').merged(true).style({
+    bold: true,
+    fontSize: 14,
+    fontColor: 'FFFFFF',
+    fill: '4F46E5',
+    horizontalAlignment: 'center',
+    verticalAlignment: 'center',
+  });
+  sheet.row(1).height(30);
+
+  const headers = ['Date & Time (IST)', 'Recipient', 'Type', 'Channel', 'Status', 'Message', 'Error'];
+  headers.forEach((h, i) => sheet.cell(`${getColLetter(i + 1)}3`).value(h));
+  sheet.range('A3:G3').style({ bold: true, fill: '312E81', fontColor: 'FFFFFF' });
+  sheet.row(3).height(24);
+
+  logs.forEach((log, idx) => {
+    const r = idx + 4;
+    sheet.cell(`A${r}`).value(log.sentAt ? new Date(log.sentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-');
+    sheet.cell(`B${r}`).value(safeSpreadsheetValue(log.recipient || ''));
+    sheet.cell(`C${r}`).value(safeSpreadsheetValue(log.type || ''));
+    sheet.cell(`D${r}`).value(safeSpreadsheetValue(log.channel || ''));
+    sheet.cell(`E${r}`).value(safeSpreadsheetValue(log.status || '')).style({
+      bold: true,
+      fontColor: log.status === 'Sent' ? '047857' : 'DC2626',
+    });
+    sheet.cell(`F${r}`).value(safeSpreadsheetValue(log.message || ''));
+    sheet.cell(`G${r}`).value(safeSpreadsheetValue(log.error || ''));
+    sheet.row(r).height(22);
+  });
+
+  await triggerDownload(workbook, `bd-recovery-alert-logs-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}

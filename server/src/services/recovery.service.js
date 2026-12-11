@@ -1,3 +1,4 @@
+import PDFDocument from 'pdfkit';
 import { catalogName, recoveryCatalog, recoveryTechnology } from '../utils/recoveryTechnologies.js';
 import { RecoveryCandidate } from '../models/RecoveryCandidate.js';
 import { RecoverySetting } from '../models/RecoverySetting.js';
@@ -21,9 +22,15 @@ function withTotals(doc) {
   return { ...doc, paidAmount, pendingAmount, status };
 }
 export async function listCandidates(query = {}) {
-  const createdAtOrder = query.sortOrder === 'oldest' ? 1 : -1;
+  const sortMap = {
+    updated_newest: { updatedAt: -1, createdAt: -1 },
+    updated_oldest: { updatedAt: 1, createdAt: 1 },
+    newest: { createdAt: -1 },
+    oldest: { createdAt: 1 },
+  };
+  const sortSpec = sortMap[query.sortOrder] || sortMap.updated_newest;
   const [records, activeTechnologies] = await Promise.all([
-    RecoveryCandidate.find({ deletedAt: null }).sort({ createdAt: createdAtOrder }).populate('payments.recordedBy', 'name').lean(),
+    RecoveryCandidate.find({ deletedAt: null }).sort(sortSpec).populate('payments.recordedBy', 'name').lean(),
     Technology.find({ isActive: true }).select('name').sort('name').lean(),
   ]);
   const catalog = recoveryCatalog(activeTechnologies.map(item => item.name), records.map(item => item.technology));
@@ -54,6 +61,54 @@ export async function listCandidates(query = {}) {
     return { ...(monthMap.get(key) || { key, receivable: 0, collected: 0 }), month: date.toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' }) };
   });
   const startOfToday = new Date(); startOfToday.setUTCHours(0, 0, 0, 0);
+  const istParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+  const istYear = Number(istParts.find((p) => p.type === 'year')?.value);
+  const istMonth = Number(istParts.find((p) => p.type === 'month')?.value);
+  const thisMonthKey = `${istYear}-${String(istMonth).padStart(2, '0')}`;
+  const prevDate = new Date(Date.UTC(istYear, istMonth - 2, 1));
+  const lastMonthKey = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`;
+  const istMonthKey = (value) => {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(d).slice(0, 7);
+  };
+  let collectedThisMonth = 0;
+  let collectedLastMonth = 0;
+  for (const item of allCandidates) {
+    if (item.advancePaidAmount > 0) {
+      const mKey = istMonthKey(item.createdAt);
+      if (mKey === thisMonthKey) collectedThisMonth += item.advancePaidAmount;
+      else if (mKey === lastMonthKey) collectedLastMonth += item.advancePaidAmount;
+    }
+    for (const p of item.payments || []) {
+      const mKey = istMonthKey(p.paidAt);
+      if (mKey === thisMonthKey) collectedThisMonth += p.amount;
+      else if (mKey === lastMonthKey) collectedLastMonth += p.amount;
+    }
+  }
+  const overdueAmount = allCandidates
+    .filter((item) => item.status === 'Overdue')
+    .reduce((sum, item) => sum + item.pendingAmount, 0);
+  const topDefaulters = allCandidates
+    .filter((item) => item.pendingAmount > 0)
+    .map((item) => {
+      const due = new Date(item.dueDate);
+      const dueUtc = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
+      const daysOverdue = Math.floor((startOfToday.getTime() - dueUtc) / 86_400_000);
+      return { ...item, daysOverdue };
+    })
+    .sort((a, b) => b.daysOverdue - a.daysOverdue || b.pendingAmount - a.pendingAmount)
+    .slice(0, 6);
+  const recentActivity = allCandidates
+    .flatMap((item) => [
+      { action: 'New candidate added', candidate: `${item.name} ${item.surname}`.trim(), actor: item.createdByName || 'System', at: item.createdAt },
+      ...(item.payments || []).map((p) => ({ action: `Payment received (₹${Number(p.amount || 0).toLocaleString('en-IN')})`, candidate: `${item.name} ${item.surname}`.trim(), actor: p.recorderName || 'System', at: p.paidAt })),
+      ...(item.remarks || []).map((r) => ({ action: 'Follow-up remark added', candidate: `${item.name} ${item.surname}`.trim(), actor: r.author || 'System', at: r.at })),
+    ])
+    .filter((event) => event.at)
+    .sort((a, b) => new Date(b.at) - new Date(a.at))
+    .slice(0, 8);
   const endOfPeriod = new Date(startOfToday); endOfPeriod.setUTCDate(endOfPeriod.getUTCDate() + 30);
   const upcomingDue = allCandidates.filter((item) => item.pendingAmount > 0 && new Date(item.dueDate) <= endOfPeriod).sort((a, b) => {
     const overdueOrder = Number(a.status !== 'Overdue') - Number(b.status !== 'Overdue');
@@ -102,7 +157,7 @@ export async function listCandidates(query = {}) {
     });
   }
   const page = Math.max(1, Number(query.page) || 1); const limit = Number(query.limit) === -1 ? -1 : Math.min(100, Math.max(1, Number(query.limit) || 10));
-  return { items: limit === -1 ? items : items.slice((page - 1) * limit, page * limit), total: items.length, page, limit, totals, monthlyTrend, upcomingDue, recentPayments, technologyBreakdown, companyBreakdown, technologies };
+  return { items: limit === -1 ? items : items.slice((page - 1) * limit, page * limit), total: items.length, page, limit, totals: { ...totals, overdueAmount, collectedThisMonth, collectedLastMonth }, monthlyTrend, upcomingDue, recentPayments, topDefaulters, recentActivity, technologyBreakdown, companyBreakdown, technologies };
 }
 export async function importCandidates(rows, userId, actorName, actorRole) {
   const mobiles = rows.map((row) => String(row.mobile)).filter((mobile) => mobile !== 'NA');
@@ -217,6 +272,35 @@ export async function recordPayment(id, data, userId, actorName, actorRole) {
   appendPayment(doc, data, userId, actorName, actorRole);
   return saveRecoveryChange(doc, userId);
 }
+export async function updatePayment(id, paymentId, data, userId, actorName, actorRole) {
+  const doc = await RecoveryCandidate.findOne({ _id: id, deletedAt: null }).select('+activity');
+  if (!doc) return null;
+  if (paymentId === 'opening') {
+    doc.advancePaidAmount = data.amount;
+    doc.activity.push({ actor: userId, actorName, action: 'Updated opening payment' });
+    return saveRecoveryChange(doc, userId);
+  }
+  const entry = doc.payments.id(paymentId);
+  if (!entry) throw new ApiError(404, 'Installment not found');
+  if (data.amount < 0.01) throw new ApiError(422, 'Installment amount must be at least 0.01');
+  entry.amount = data.amount;
+  if (data.paidAt !== undefined) entry.paidAt = data.paidAt;
+  if (data.note !== undefined) entry.note = data.note;
+  entry.recordedBy = userId;
+  entry.recorderName = actorName;
+  entry.recorderRole = actorRole;
+  doc.activity.push({ actor: userId, actorName, action: 'Updated payment' });
+  return saveRecoveryChange(doc, userId);
+}
+export async function deletePayment(id, paymentId, userId, actorName) {
+  const doc = await RecoveryCandidate.findOne({ _id: id, deletedAt: null }).select('+activity');
+  if (!doc) return null;
+  const entry = doc.payments.id(paymentId);
+  if (!entry) throw new ApiError(404, 'Installment not found');
+  entry.deleteOne();
+  doc.activity.push({ actor: userId, actorName, action: 'Deleted payment' });
+  return saveRecoveryChange(doc, userId);
+}
 export async function getSettings() { return RecoverySetting.findOneAndUpdate({ key: 'bd-recovery' }, { $setOnInsert: { key: 'bd-recovery' } }, { new: true, upsert: true }); }
 export async function updateSettings(data) { return RecoverySetting.findOneAndUpdate({ key: 'bd-recovery' }, { $set: data }, { new: true, upsert: true, runValidators: true }); }
 async function providerRequest(to, body, channel, templateSid = '', templateVariables = '') {
@@ -263,7 +347,40 @@ export async function sendAlerts({ type = 'all', channel = 'email', candidateId,
     logs.push(await logDelivery({ recipient: candidate.email || 'Email not provided', candidate: candidate._id, type: 'student-reminder', channel: 'email', message: email.text }));
   }
   if (type === 'all' || type === 'owner') {
-    const summary = ownerSummary(candidates); const pendingCandidates = summary.list.map((candidate) => ({ name: `${candidate.name} ${candidate.surname}`, pendingAmount: candidate.pendingAmount }));
+    const summary = ownerSummary(candidates);
+    const pendingCandidates = summary.list.map((candidate) => {
+      const installments = [];
+      if (candidate.advancePaidAmount > 0) {
+        installments.push({
+          label: '1st (Opening)',
+          amount: candidate.advancePaidAmount,
+          date: candidate.openingRole ? candidate.createdAt : null,
+        });
+      }
+      (candidate.payments || []).forEach((p, idx) => {
+        installments.push({
+          label: `Inst #${idx + (candidate.advancePaidAmount > 0 ? 2 : 1)}`,
+          amount: p.amount,
+          date: p.paidAt,
+        });
+      });
+      const lastEntry = (candidate.payments || []).length
+        ? candidate.payments[candidate.payments.length - 1]
+        : null;
+      return {
+        name: `${candidate.name} ${candidate.surname}`.trim(),
+        mobile: candidate.mobile,
+        company: candidate.company,
+        totalAmount: candidate.totalAmount,
+        paidAmount: candidate.paidAmount,
+        pendingAmount: candidate.pendingAmount,
+        dueDate: candidate.dueDate,
+        status: candidate.status,
+        installments,
+        lastPaymentAmount: lastEntry ? lastEntry.amount : (candidate.advancePaidAmount || 0),
+        lastPaymentDate: lastEntry ? lastEntry.paidAt : (candidate.openingRole ? candidate.createdAt : null),
+      };
+    });
     const email = recoveryOwnerEmail({ total: summary.total, paid: summary.paid, pending: summary.pending, candidates: pendingCandidates, logoUrl });
     const addresses = new Set(recipients ?? [settings.ownerEmail].filter(Boolean));
     for (const recipient of addresses) logs.push(await logDelivery({ recipient, type: 'owner-summary', channel: 'email', message: email.text, html: email.html }));
@@ -282,6 +399,136 @@ export async function retryAlert(id) {
   log.sentAt = new Date(); await log.save(); return log;
 }
 export async function listLogs() { return RecoveryAlertLog.find().sort({ sentAt: -1 }).limit(200).lean(); }
+export async function exportRecoveryPdf(query = {}, section = 'candidates') {
+  const istStamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  const moneyFmt = (v) => `Rs. ${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const dateFmt = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '-');
+
+  if (section === 'alerts') {
+    const logs = await RecoveryAlertLog.find().sort({ sentAt: -1 }).limit(200).lean();
+    const sentCount = logs.filter((l) => l.status === 'Sent').length;
+    const failedCount = logs.length - sentCount;
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 32, size: 'A4', layout: 'landscape' });
+      const chunks = [];
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      doc.rect(32, 28, doc.page.width - 64, 46).fill('#4F46E5');
+      doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text('SmartApply — BD Recovery Alert Delivery History', 44, 38);
+      doc.fontSize(9).font('Helvetica').text(`Generated: ${istStamp} IST   |   Total Logs: ${logs.length}   |   Sent: ${sentCount}   |   Failed: ${failedCount}`, 44, 57);
+
+      let y = 90;
+      const cols = [
+        { label: 'Date & Time (IST)', x: 32, w: 125 },
+        { label: 'Recipient', x: 157, w: 175 },
+        { label: 'Type', x: 332, w: 85 },
+        { label: 'Channel', x: 417, w: 65 },
+        { label: 'Status', x: 482, w: 60 },
+        { label: 'Message / Error', x: 542, w: 268 },
+      ];
+      const drawHeader = () => {
+        doc.rect(32, y, doc.page.width - 64, 22).fill('#EEF2FF');
+        doc.fillColor('#1E1B4B').fontSize(8.5).font('Helvetica-Bold');
+        cols.forEach((c) => doc.text(c.label, c.x + 4, y + 6, { width: c.w - 8, ellipsis: true }));
+        y += 24;
+      };
+      drawHeader();
+
+      logs.forEach((log, idx) => {
+        if (y > doc.page.height - 54) {
+          doc.addPage();
+          y = 36;
+          drawHeader();
+        }
+        if (idx % 2 === 1) doc.rect(32, y - 2, doc.page.width - 64, 22).fill('#F8FAFC');
+        doc.fillColor('#0F172A').fontSize(8).font('Helvetica');
+        const when = new Date(log.sentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+        const summary = String(log.error || log.message || '').replace(/\s+/g, ' ').slice(0, 95);
+        doc.text(when, cols[0].x + 4, y + 3, { width: cols[0].w - 8, ellipsis: true });
+        doc.text(log.recipient || '-', cols[1].x + 4, y + 3, { width: cols[1].w - 8, ellipsis: true });
+        doc.text(log.type || '-', cols[2].x + 4, y + 3, { width: cols[2].w - 8, ellipsis: true });
+        doc.text(log.channel || '-', cols[3].x + 4, y + 3, { width: cols[3].w - 8, ellipsis: true });
+        doc.fillColor(log.status === 'Sent' ? '#047857' : '#DC2626').text(log.status || '-', cols[4].x + 4, y + 3, { width: cols[4].w - 8 });
+        doc.fillColor('#334155').text(summary, cols[5].x + 4, y + 3, { width: cols[5].w - 8, ellipsis: true });
+        y += 22;
+      });
+      doc.end();
+    });
+  }
+
+  const data = await listCandidates({ ...query, limit: -1 });
+  const rows = data.items || [];
+  const filteredTotal = rows.reduce((s, r) => s + (r.totalAmount || 0), 0);
+  const filteredPaid = rows.reduce((s, r) => s + (r.paidAmount || 0), 0);
+  const filteredPending = rows.reduce((s, r) => s + (r.pendingAmount || 0), 0);
+  const filteredOverdue = rows.filter((r) => r.status === 'Overdue').length;
+
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ margin: 32, size: 'A4', layout: 'landscape' });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    doc.rect(32, 28, doc.page.width - 64, 48).fill('#4F46E5');
+    doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text('SmartApply — BD Recovery Candidate Payments Report', 44, 38);
+    doc.fontSize(9).font('Helvetica').text(`Generated: ${istStamp} IST   |   Candidates: ${rows.length}   |   Receivable: ${moneyFmt(filteredTotal)}   |   Collected: ${moneyFmt(filteredPaid)}   |   Pending: ${moneyFmt(filteredPending)}   |   Overdue: ${filteredOverdue}`, 44, 58);
+
+    let y = 92;
+    const cols = [
+      { label: '#', x: 32, w: 24 },
+      { label: 'Candidate', x: 56, w: 130 },
+      { label: 'Mobile', x: 186, w: 74 },
+      { label: 'Technology', x: 260, w: 85 },
+      { label: 'Company', x: 345, w: 105 },
+      { label: 'Due Date', x: 450, w: 72 },
+      { label: 'Total Fee', x: 522, w: 74 },
+      { label: 'Paid', x: 596, w: 74 },
+      { label: 'Pending', x: 670, w: 74 },
+      { label: 'Status', x: 744, w: 66 },
+    ];
+    const drawHeader = () => {
+      doc.rect(32, y, doc.page.width - 64, 22).fill('#EEF2FF');
+      doc.fillColor('#1E1B4B').fontSize(8).font('Helvetica-Bold');
+      cols.forEach((c) => doc.text(c.label, c.x + 3, y + 6, { width: c.w - 6, ellipsis: true }));
+      y += 24;
+    };
+    drawHeader();
+
+    rows.forEach((row, idx) => {
+      if (y > doc.page.height - 54) {
+        doc.addPage();
+        y = 36;
+        drawHeader();
+      }
+      if (idx % 2 === 1) doc.rect(32, y - 2, doc.page.width - 64, 20).fill('#F8FAFC');
+      doc.fillColor('#0F172A').fontSize(7.8).font('Helvetica');
+      const fullName = `${row.name || ''} ${row.surname || ''}`.trim();
+      doc.text(String(idx + 1), cols[0].x + 3, y + 3, { width: cols[0].w - 6 });
+      doc.text(fullName, cols[1].x + 3, y + 3, { width: cols[1].w - 6, ellipsis: true });
+      doc.text(row.mobile || '-', cols[2].x + 3, y + 3, { width: cols[2].w - 6 });
+      doc.text(row.technology || '-', cols[3].x + 3, y + 3, { width: cols[3].w - 6, ellipsis: true });
+      doc.text(row.company || '-', cols[4].x + 3, y + 3, { width: cols[4].w - 6, ellipsis: true });
+      doc.text(dateFmt(row.dueDate), cols[5].x + 3, y + 3, { width: cols[5].w - 6 });
+      doc.text(moneyFmt(row.totalAmount), cols[6].x + 3, y + 3, { width: cols[6].w - 6 });
+      doc.fillColor('#047857').text(moneyFmt(row.paidAmount), cols[7].x + 3, y + 3, { width: cols[7].w - 6 });
+      doc.fillColor(row.pendingAmount > 0 ? '#DC2626' : '#0F172A').text(moneyFmt(row.pendingAmount), cols[8].x + 3, y + 3, { width: cols[8].w - 6 });
+      doc.fillColor(row.status === 'Overdue' ? '#DC2626' : row.status === 'Paid' ? '#047857' : '#B45309').text(row.status || '-', cols[9].x + 3, y + 3, { width: cols[9].w - 6 });
+      y += 20;
+    });
+
+    if (y > doc.page.height - 46) { doc.addPage(); y = 36; }
+    doc.rect(32, y + 2, doc.page.width - 64, 22).fill('#E2E8F0');
+    doc.fillColor('#0F172A').fontSize(8.5).font('Helvetica-Bold');
+    doc.text('TOTALS', cols[1].x + 3, y + 8);
+    doc.text(moneyFmt(filteredTotal), cols[6].x + 3, y + 8);
+    doc.text(moneyFmt(filteredPaid), cols[7].x + 3, y + 8);
+    doc.text(moneyFmt(filteredPending), cols[8].x + 3, y + 8);
+    doc.end();
+  });
+}
 export async function runMonthlyAlerts(now = new Date()) {
   const settings = await RecoverySetting.findOne({ key: 'bd-recovery' })
     .select('autoReminders reminderDay reminderTime lastRunMonth updatedAt') || await getSettings();
@@ -301,4 +548,66 @@ export async function runMonthlyAlerts(now = new Date()) {
     { $set: { lastRunMonth: month } },
   );
   if (claim) await sendAlerts({ channel: 'email' });
+}
+export async function toggleDueDateAlert(id, enabled, userId, actorName) {
+  const doc = await RecoveryCandidate.findOne({ _id: id, deletedAt: null }).select('+activity');
+  if (!doc) return null;
+  doc.dueDateAlertEnabled = Boolean(enabled);
+  doc.activity.push({
+    actor: userId,
+    actorName,
+    action: doc.dueDateAlertEnabled ? 'Enabled due-date auto alert' : 'Disabled due-date auto alert',
+  });
+  return saveRecoveryChange(doc, userId);
+}
+export async function runDueDateAlerts(now = new Date()) {
+  const settings = await getSettings();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const local = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const todayStr = `${local.year}-${local.month}-${local.day}`;
+  if (`${local.hour}:${local.minute}` < (settings.reminderTime ?? '09:00')) return [];
+
+  const dayStart = new Date(`${todayStr}T00:00:00.000Z`);
+  const dayEnd = new Date(`${todayStr}T23:59:59.999Z`);
+  const matches = await RecoveryCandidate.find({
+    deletedAt: null,
+    dueDateAlertEnabled: true,
+    lastDueDateAlertDate: { $ne: todayStr },
+    dueDate: { $gte: dayStart, $lte: dayEnd },
+  }).lean();
+  if (!matches.length) return [];
+
+  const paymentDetails = [
+    settings.paymentMobile && `UPI-linked mobile number: ${settings.paymentMobile}`,
+    settings.paymentUpi && `UPI ID: ${settings.paymentUpi}`,
+  ].filter(Boolean).join('\n') || 'Please contact our team for payment details.';
+
+  const logs = [];
+  for (const raw of matches) {
+    const candidate = withTotals(raw);
+    if (candidate.pendingAmount <= 0) continue;
+    const claimed = await RecoveryCandidate.findOneAndUpdate(
+      { _id: candidate._id, dueDateAlertEnabled: true, lastDueDateAlertDate: { $ne: todayStr } },
+      { $set: { lastDueDateAlertDate: todayStr } },
+    );
+    if (!claimed) continue;
+    const email = recoveryStudentEmail({
+      name: `${candidate.name} ${candidate.surname}`,
+      total: candidate.totalAmount,
+      paid: candidate.paidAmount,
+      pending: candidate.pendingAmount,
+      paymentDetails,
+    });
+    logs.push(await logDelivery({
+      recipient: candidate.email || 'Email not provided',
+      candidate: candidate._id,
+      type: 'student-reminder',
+      channel: 'email',
+      message: email.text,
+    }));
+  }
+  return logs;
 }
